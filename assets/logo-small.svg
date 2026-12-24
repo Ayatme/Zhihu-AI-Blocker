@@ -1,13 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title desc">
   <title id="title">知乎 AI 回答屏蔽 — 小尺寸版</title>
-  <rect x="2" y="2" width="252" height="252" rx="58" fill="#0B7CFF"/>
-  <path fill="#FFFFFF" fill-rule="evenodd" d="
-    M86 10 H170 A52 52 0 0 1 222 62 V146 A52 52 0 0 1 170 198 H86 A52 52 0 0 1 34 146 V62 A52 52 0 0 1 86 10 Z
-    M84 58 H104 L127 132 H107 L102 116 H86 L81 132 H62 Z
-    M94 78 L87 100 H101 Z
-    M134 58 H156 V132 H134 Z
+  <desc id="desc">16px 专用切版：底更满、字更粗，珊瑚红斜杠从右上贯穿到左下。</desc>
+  <defs>
+    <clipPath id="tile-clip"><rect x="6" y="6" width="244" height="244" rx="56"/></clipPath>
+  </defs>
+  <rect id="tile" x="6" y="6" width="244" height="244" rx="56" fill="#0B7CFF"/>
+  <path id="bubble" fill="#FFFFFF" fill-rule="evenodd" d="
+    M88 14 H168 A50 50 0 0 1 218 64 V148 A50 50 0 0 1 168 198 H88 A50 50 0 0 1 38 148 V64 A50 50 0 0 1 88 14 Z
+    M76 50 H96 L119 124 H99 L94 108 H78 L73 124 H54 Z M86 70 L79 92 H93 Z M126 50 H148 V124 H126 Z
   "/>
-  <path d="M96 194 L90 238 L134 196 Z" fill="#FFFFFF"/>
-  <path fill="#FFFFFF" d="M188.56 66.56 L88.56 166.56 A19 19 0 0 0 115.44 193.44 L215.44 93.44 A19 19 0 0 0 188.56 66.56 Z"/>
-  <path fill="#FF4B3E" d="M192.10 70.1 L92.10 170.1 A14 14 0 0 0 111.90 189.9 L211.90 89.9 A14 14 0 0 0 192.10 70.1 Z"/>
+  <path id="tail" fill="#FFFFFF" d="M98 196 L92 236 L134 198 Z"/>
+  <g id="block-slash" clip-path="url(#tile-clip)">
+    <path id="slash-keyline" fill="#FFFFFF" d="M219.86 7.86 L7.86 219.86 A20 20 0 0 0 36.14 248.14 L248.14 36.14 A20 20 0 0 0 219.86 7.86 Z"/>
+    <path id="slash" fill="#FF4B3E" d="M224.10 12.1 L12.10 224.1 A14 14 0 0 0 31.90 243.9 L243.90 31.9 A14 14 0 0 0 224.10 12.1 Z"/>
+  </g>
 </svg>

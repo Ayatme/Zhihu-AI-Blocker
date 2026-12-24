@@ -1,14 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title desc">
   <title id="title">知乎 AI 回答屏蔽 — 标志</title>
-  <desc id="desc">知乎蓝圆角方块中，一个白色回答气泡里的蓝色 AI 被一道珊瑚红斜杠划掉。</desc>
+  <desc id="desc">知乎蓝圆角方块中，一个白色回答气泡里的蓝色 AI 被一道贯穿整个图标的珊瑚红斜杠划掉。</desc>
+  <defs>
+    <clipPath id="tile-clip"><rect x="8" y="8" width="240" height="240" rx="56"/></clipPath>
+  </defs>
   <rect id="tile" x="8" y="8" width="240" height="240" rx="56" fill="#0B7CFF"/>
   <path id="bubble" fill="#FFFFFF" fill-rule="evenodd" d="
     M92 22 H164 A46 46 0 0 1 210 68 V146 A46 46 0 0 1 164 192 H92 A46 46 0 0 1 46 146 V68 A46 46 0 0 1 92 22 Z
-    M86 66 H103 L123 128 H106 L102 114 H89 L85 128 H68 Z
-    M94 84 L88 104 H100 Z
-    M132 66 H150 V128 H132 Z
+    M80 60 H97 L117 122 H100 L96 108 H83 L79 122 H62 Z M88 78 L82 98 H94 Z M126 60 H144 V122 H126 Z
   "/>
   <path id="tail" fill="#FFFFFF" d="M102 190 L98 228 L134 192 Z"/>
-  <path id="slash-keyline" fill="#FFFFFF" d="M183.39 75.39 L95.39 163.39 A15 15 0 0 0 116.61 184.61 L204.61 96.61 A15 15 0 0 0 183.39 75.39 Z"/>
-  <path id="slash" fill="#FF4B3E" d="M186.22 78.22 L98.22 166.22 A11 11 0 0 0 113.78 181.78 L201.78 93.78 A11 11 0 0 0 186.22 78.22 Z"/>
+  <g id="block-slash" clip-path="url(#tile-clip)">
+    <path id="slash-keyline" fill="#FFFFFF" d="M227.39 7.39 L7.39 227.39 A15 15 0 0 0 28.61 248.61 L248.61 28.61 A15 15 0 0 0 227.39 7.39 Z"/>
+    <path id="slash" fill="#FF4B3E" d="M230.22 10.22 L10.22 230.22 A11 11 0 0 0 25.78 245.78 L245.78 25.78 A11 11 0 0 0 230.22 10.22 Z"/>
+  </g>
 </svg>

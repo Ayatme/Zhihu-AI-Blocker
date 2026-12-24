@@ -110,6 +110,21 @@
     const framingHits = countList(text, L.aiFraming);
     add('framing', '总分式框架句（"可以从以下几个方面入手"）', framingHits >= 2 ? 2.2 : framingHits === 1 ? 1.6 : 0);
 
+    // 5.2 助手式补充信息请求 / 后续服务承诺。
+    // 这类句子常见于直接复制的模型回答；单独一句可能只是礼貌表达。
+    const assistantScaffoldHits = countList(text, L.assistantScaffolding);
+    add(
+      'assistantScaffolding',
+      '助手式收尾（请求补充信息 / 承诺继续协助）',
+      assistantScaffoldHits >= 2 ? 2.0 : assistantScaffoldHits === 1 ? 0.7 : 0
+    );
+
+    // 通用免责声明只有密集出现时才作为 AI 证据，避免误伤正常建议文。
+    const caveatHits = countList(text, L.genericAdviceCaveats);
+    if (len >= 200 && caveatHits >= 3) {
+      add('genericCaveats', '通用免责声明 / 万能建议密集出现', 1.0);
+    }
+
     // 5.2 小标题与正文交替：短行后面紧跟正文段，才算"小标题"
     const headingLike = paragraphs.filter(function (p, i) {
       const next = paragraphs[i + 1];
@@ -163,6 +178,22 @@
     });
     if (listParas.length >= 3 && F.cv(listParas.map(function (p) { return p.length; })) < 0.3) {
       add('balancedList', '分点条目长度过于整齐', 1.0);
+    }
+
+    // “精修经历体”：编号试错 + 重复操作 + 可量化结果 + 复盘转折同时出现，
+    // 说明数字和第一人称很可能只是被补进 AI 生成的叙事中，不再当作强真人证据。
+    const retrospectiveLabelHits = countList(text, L.retrospectiveLabels);
+    const repeatedActionHits = countList(text, L.repeatedActionPatterns);
+    const measuredOutcomeHits = countList(text, L.measuredOutcomePatterns);
+    const reflectionHits = countList(text, L.retrospectiveReflectionPatterns);
+    const polishedRetrospective =
+      len >= 200 &&
+      retrospectiveLabelHits >= 3 &&
+      repeatedActionHits >= 3 &&
+      measuredOutcomeHits >= 2 &&
+      reflectionHits >= 2;
+    if (polishedRetrospective) {
+      add('iterativeNarrative', '连续复盘式叙事（编号试错、量化结果与复盘句同时出现）', 4.2);
     }
 
     // 11. 破折号频繁（AI 拿它当英文 which is / 后补定语从句用）
@@ -300,8 +331,11 @@
 
     // 22. 具体年份 / 金额 / 比例
     const nums = countList(text, L.specificNumberPatterns);
-    if (nums >= 3) add('specificNumbers', '具体年份 / 金额 / 比例较多', -1.0);
-    else if (nums >= 2) add('specificNumbers', '有具体年份 / 金额 / 比例', -0.5);
+    if (nums >= 3) {
+      add('specificNumbers', '具体年份 / 金额 / 比例较多', polishedRetrospective ? -0.25 : -1.0);
+    } else if (nums >= 2) {
+      add('specificNumbers', '有具体年份 / 金额 / 比例', polishedRetrospective ? -0.15 : -0.5);
+    }
 
     // 23. 篇幅过短，证据不足
     if (len < 220) add('short', '篇幅较短，证据不足', -0.8);

@@ -6,6 +6,10 @@
   "license": "MIT",
   "scripts": {
     "test": "node tests/run.js",
+    "pack": "node scripts/pack.js",
     "icons": "node scripts/make-icons.js"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

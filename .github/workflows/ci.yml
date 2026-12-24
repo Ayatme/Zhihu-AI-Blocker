@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 测试与打包
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: JS 语法检查
+        run: |
+          set -euo pipefail
+          while IFS= read -r f; do
+            node --check "$f"
+          done < <(git ls-files '*.js')
+          echo "syntax ok"
+
+      - name: JSON 校验
+        run: |
+          node -e "for (const f of ['manifest.json', 'package.json']) JSON.parse(require('fs').readFileSync(f, 'utf8')); console.log('json ok')"
+
+      - name: 规则自测
+        run: node tests/run.js
+
+      - name: 构建 Release 压缩包
+        run: node scripts/pack.js
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhihu-ai-blocker-zip
+          path: dist/*.zip
+          if-no-files-found: error

@@ -1,8 +1,24 @@
 # 知乎 AI 回答屏蔽（Zhihu AI Blocker）
 
+[![CI](https://github.com/Ayatme/Zhihu-AI-Blocker/actions/workflows/ci.yml/badge.svg)](https://github.com/Ayatme/Zhihu-AI-Blocker/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/Ayatme/Zhihu-AI-Blocker)](https://github.com/Ayatme/Zhihu-AI-Blocker/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 浏览知乎时，在本地判断回答 / 想法 / 文章是否疑似 AI 生成；对平台已标注“包含 AI 辅助创作”的内容直接屏蔽，对其余内容按规则打分，命中后把整张卡片**彻底从页面中隐藏**（不留占位条）。误判可一键恢复，并能把脱敏反馈导出，提交回本仓库用于改进规则与模型。
 
 > 当前版本 v0.2.0：平台标注直屏蔽 + 规则基线扩充（依据首批社区案例校准）。权重仍为手工先验，准确率以标注集为准。
+
+## 效果演示
+
+下图来自 `demo/mock-zhihu.html` 的模拟信息流（8 张卡片：4 条 AI、3 条真人、1 条带平台标注的短回答）：
+
+![屏蔽前：8 张卡片全部显示](docs/screenshots/demo-before.png)
+
+*屏蔽前：8 张卡片全部显示。*
+
+![屏蔽后：5 张被隐藏，仅剩 3 条真人回答](docs/screenshots/demo-after.png)
+
+*屏蔽后：AI 与平台标注卡片整卡消失，页面不留占位条，仅剩 3 条真人回答；实际安装后隐藏数量会显示在扩展图标角标上。*
 
 ## 特性
 
@@ -109,15 +125,27 @@ src/
 tests/                  node tests/run.js
 demo/mock-zhihu.html    模拟知乎页面（无扩展也可看效果）
 data/                   标注数据与反馈格式说明
+docs/screenshots/       README 演示截图
+.github/                Issue 模板、PR 模板、CI 与 Release 工作流
 scripts/make-icons.js   生成图标
+scripts/pack.js         零依赖打包 Release 压缩包（输出到 dist/）
+CONTRIBUTING.md         贡献指南
 ```
 
 ## 本地开发
 
 - 测试：`node tests/run.js`（Node 18+，无需安装依赖）
+- 打包：`node scripts/pack.js`，自动读取 `manifest.json` 的版本号，生成 `dist/zhihu-ai-blocker-v<version>.zip`
 - 演示：浏览器直接打开 `demo/mock-zhihu.html`（8 张卡片：4 条 AI 样例 + 3 条真人样例 + 1 条带“包含 AI 辅助创作”标注的短回答）
 - 改词库 / 权重后先跑测试，再看演示页
 - 调整页面选择器：`src/content/content.js` 顶部的 `ITEM_SELECTOR`、`CONTENT_SELECTOR`、`EXCLUDE_ANCESTOR`；调整标注识别范围：`LABEL_EXCLUDE`、`LABEL_ATTRS`
+
+## 自动化与发布
+
+- **CI**（`.github/workflows/ci.yml`）：push 到 `main` 与所有 PR 会跑 JS 语法检查、JSON 校验、`node tests/run.js` 和 `node scripts/pack.js`，并上传压缩包构建产物
+- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签后自动跑测试、构建 `zhihu-ai-blocker-v<version>.zip` 并创建或更新对应 GitHub Release
+- 发版步骤：同步提升 `manifest.json` 与 `package.json` 的 `version` → 提交 → `git tag -a vX.Y.Z -m "vX.Y.Z"` → `git push origin vX.Y.Z`
+- 用户应下载 Release 里的 zip，不要直接下载 `main` 分支源码
 
 ## 反馈数据
 
@@ -141,11 +169,14 @@ scripts/make-icons.js   生成图标
 
 ## 贡献指南
 
+完整流程、规则写法与发布约定见 **[CONTRIBUTING.md](CONTRIBUTING.md)**。快速版：
+
+- **报告样本**：用 [误判 / 漏判反馈](https://github.com/Ayatme/Zhihu-AI-Blocker/issues/new?template=sample_report.yml) 模板，附页面类型 + ≤300 字片段 + 你的判定；或从弹窗导出 JSONL 脱敏后提交
 - **词条 / 规则**：改 `src/detector/lexicon.js` 或 `scorer.js`，跑 `node tests/run.js`，PR 里说明针对什么案例、影响哪类样本；新信号优先做成“可解释 + 有正负向制衡”，避免单靠堆积关键词
 - **标注样本**：按 `data/README.md` 格式提交到 `data/`，优先补充难例（真人但结构工整、AI 但很短或被改过、精修经历体）
 - **Bug**：附页面类型（回答页 / 首页 / 搜索 / 专栏 / 想法）+ 截图（可打码）
 - 不要提交整篇转载的他人原创内容；标注片段尽量 ≤300 字并附原链接
-- 提交前跑测试，并对改动过的 JS 执行 `node --check`
+- 提交前跑测试，并对改动过的 JS 执行 `node --check`；PR 模板里有检查清单
 
 ## 隐私
 

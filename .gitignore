@@ -6,3 +6,5 @@ node_modules/
 Thumbs.db
 demo/shot*.png
 zab-feedback-*.jsonl
+
+dist/

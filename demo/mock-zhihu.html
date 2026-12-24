@@ -48,6 +48,7 @@
       border: 1px solid var(--border);
       padding: 16px 20px;
     }
+    .ContentItem-meta { color: var(--muted); }
     .ContentItem-title {
       margin: 0 0 6px;
       font-size: 18px;
@@ -64,6 +65,16 @@
     .RichText p { margin: 0 0 10px; }
     .RichText ul { margin: 0 0 10px; padding-left: 22px; }
     .RichText li { margin: 2px 0; }
+    .ContentItem-statusItem {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 0 6px;
+      border-radius: 3px;
+      background: var(--chip, #eef2f7);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
     .demo-foot {
       max-width: 694px;
       margin: 0 auto 40px;
@@ -79,14 +90,14 @@
     <span id="demoStatus">等待脚本扫描…</span>
   </div>
   <main class="feed" id="feed"></main>
-  <p class="demo-foot">说明：本页模拟知乎信息流的卡片结构（TopstoryItem &gt; ContentItem AnswerItem &gt; RichText）。被判定为 AI 的卡片会被整卡隐藏，因此不会出现在下方列表中；顶部状态栏会显示实际检测与隐藏的数量。</p>
+  <p class="demo-foot">说明：本页模拟知乎信息流的卡片结构（TopstoryItem &gt; ContentItem AnswerItem &gt; RichText）。被判定为 AI 或带有"包含 AI 辅助创作"平台标注的卡片会被整卡隐藏，因此不会出现在下方列表中；顶部状态栏会显示实际检测与隐藏的数量。</p>
   <details class="demo-foot">
     <summary>调试：各卡片打分明细</summary>
     <pre id="debugOut" style="white-space: pre-wrap; font-size: 12px"></pre>
   </details>
 
   <script>
-    // 与 tests/fixtures.js 对应的演示数据（AI 4 条 + 真人 3 条）
+    // 与 tests/fixtures.js 对应的演示数据（AI 4 条 + 真人 3 条 + 平台标注 1 条）
     const cards = [
       {
         type: 'answer',
@@ -171,6 +182,15 @@
           '<ul><li>看执行计划，发现全表扫描</li><li>把过滤条件里区分度最高的字段放在联合索引最左边</li><li>避免 SELECT *，只取需要的列</li></ul>' +
           '<p>就这三步，没有别的魔法。那些上来就让你分库分表的，多半没看过执行计划。</p>' +
           '<p>以上。</p>'
+      },
+      {
+        // 正文只有 80 来字（低于最小正文长度 100，规则不会判），但平台标注了"包含 AI 辅助创作"→ 直接屏蔽
+        type: 'answer',
+        title: '缓存命中到底省了什么？',
+        author: '缓存笔记',
+        label: '包含 AI 辅助创作',
+        html:
+          '<p>哈哈这个我踩过坑。我们组去年图便宜买了个共享缓存服务，结果前缀差一个空格就全不命中，账单一点没降。后来老老实实把 system prompt 固定下来才省到钱。别问我怎么知道的。</p>'
       }
     ];
 
@@ -197,6 +217,12 @@
       a.href = 'javascript:void(0)';
       a.textContent = c.author;
       meta.appendChild(a);
+      if (c.label) {
+        const badge = document.createElement('span');
+        badge.className = 'ContentItem-statusItem';
+        badge.textContent = c.label;
+        meta.appendChild(badge);
+      }
 
       const inner = document.createElement('div');
       inner.className = 'RichContent-inner';

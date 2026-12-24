@@ -53,7 +53,9 @@
   }
 
   function shortReason(label) {
-    return String(label || '').split('（')[0];
+    const s = String(label || '');
+    if (s.indexOf('平台标注') === 0) return s.replace(/^平台标注[：:]\s*/, '');
+    return s.split('（')[0];
   }
 
   function el(tag, className, text) {
@@ -69,13 +71,19 @@
     els.empty.classList.toggle('hidden', hidden.length > 0);
 
     hidden.forEach(function (item) {
+      const isLabel = item.source === 'label';
       const li = el('li', 'item');
 
       li.appendChild(el('p', 'item-title', item.title || '无标题内容'));
 
       const meta = el('p', 'item-meta');
-      meta.appendChild(document.createTextNode(item.type + ' · ' + item.author + ' · 置信度 '));
-      meta.appendChild(el('span', 'score', Math.round(item.score * 100) + '%'));
+      meta.appendChild(document.createTextNode(item.type + ' · ' + item.author + ' · '));
+      if (isLabel) {
+        meta.appendChild(el('span', 'score', '平台标注'));
+      } else {
+        meta.appendChild(document.createTextNode('置信度 '));
+        meta.appendChild(el('span', 'score', Math.round(item.score * 100) + '%'));
+      }
       li.appendChild(meta);
 
       const reasons = el('div', 'item-reasons');
@@ -86,20 +94,22 @@
 
       const actions = el('div', 'item-actions');
 
-      const restoreBtn = el('button', 'btn', '恢复显示');
+      const restoreBtn = el('button', 'btn', isLabel ? '仍要显示' : '恢复显示');
       restoreBtn.type = 'button';
       restoreBtn.addEventListener('click', function () {
         act('ZAB_RESTORE', item.id);
       });
       actions.appendChild(restoreBtn);
 
-      const confirmBtn = el('button', 'btn', confirmed.has(item.id) ? '已确认是 AI' : '确认是 AI');
-      confirmBtn.type = 'button';
-      if (confirmed.has(item.id)) confirmBtn.disabled = true;
-      confirmBtn.addEventListener('click', function () {
-        act('ZAB_CONFIRM', item.id);
-      });
-      actions.appendChild(confirmBtn);
+      if (!isLabel) {
+        const confirmBtn = el('button', 'btn', confirmed.has(item.id) ? '已确认是 AI' : '确认是 AI');
+        confirmBtn.type = 'button';
+        if (confirmed.has(item.id)) confirmBtn.disabled = true;
+        confirmBtn.addEventListener('click', function () {
+          act('ZAB_CONFIRM', item.id);
+        });
+        actions.appendChild(confirmBtn);
+      }
 
       li.appendChild(actions);
       els.list.appendChild(li);
@@ -110,9 +120,12 @@
     state = s;
     els.error.classList.add('hidden');
     els.enabledToggle.checked = !!s.enabled;
-    els.statusText.textContent = s.enabled
-      ? '已开启 · 阈值 ' + Math.round(s.threshold * 100) + '%'
-      : '已暂停 · 不隐藏任何内容';
+    els.statusText.textContent = !s.enabled
+      ? '已暂停 · 不隐藏任何内容'
+      : '已开启 · 阈值 ' +
+        Math.round(s.threshold * 100) +
+        '%' +
+        (s.labeledCount ? ' · 平台标注 ' + s.labeledCount + ' 条' : '');
     els.hiddenCount.textContent = s.hiddenCount;
     els.scannedCount.textContent = s.scanned;
     renderList();
@@ -133,6 +146,10 @@
 
   function act(type, id) {
     if (!activeTabId) return;
+    const item = ((state && state.hidden) || []).find(function (h) {
+      return h.id === id;
+    });
+    const isLabel = !!item && item.source === 'label';
     sendToTab(activeTabId, { type: type, id: id }).then(function (s) {
       if (!s) {
         toast('页面未响应，请刷新后重试');
@@ -140,7 +157,8 @@
       }
       if (type === 'ZAB_CONFIRM') confirmed.add(id);
       renderState(s);
-      toast(type === 'ZAB_RESTORE' ? '已恢复显示，并记为误判样本' : '已确认，感谢反馈');
+      if (type === 'ZAB_CONFIRM') toast('已确认，感谢反馈');
+      else toast(isLabel ? '已恢复显示（平台标注内容）' : '已恢复显示，并记为误判样本');
     });
   }
 

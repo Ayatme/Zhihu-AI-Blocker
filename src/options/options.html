@@ -10,7 +10,7 @@
   <main class="page">
     <header class="page-head">
       <h1>知乎 AI 回答屏蔽</h1>
-      <p>本地规则版本 v0.1 · 所有判定在浏览器内完成</p>
+      <p>本地规则版本 v0.2 · 所有判定在浏览器内完成</p>
     </header>
 
     <section class="card">
@@ -21,6 +21,19 @@
         </div>
         <label class="switch">
           <input type="checkbox" id="enabled" aria-label="启用屏蔽">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row row-switch">
+        <div>
+          <h2>直接屏蔽平台标注的内容</h2>
+          <p>内容带有"包含 AI 辅助创作"等平台标注时直接屏蔽，不受阈值和最小正文长度限制。</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="blockLabeled" aria-label="直接屏蔽平台标注的内容">
           <span class="slider"></span>
         </label>
       </div>

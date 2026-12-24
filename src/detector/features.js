@@ -87,6 +87,26 @@
     return (h >>> 0).toString(16).padStart(8, '0');
   }
 
+  /**
+   * 判断一段短文本（或 title / aria-label 属性值）是否是平台的 AI 创作标注。
+   * 只匹配短文本，避免把正文里讨论"AI 辅助创作"的句子误判成标注。
+   * @param {string} text 待检测文本
+   * @param {number} [maxLen=30] 允许的最大长度；正文文本节点默认 30，title 等属性可放宽到 80
+   * @returns {string} 命中的标注原文；未命中返回空串
+   */
+  function matchDisclosure(text, maxLen) {
+    if (!text) return '';
+    const limit = typeof maxLen === 'number' ? maxLen : 30;
+    const s = String(text).replace(/\s+/g, ' ').trim();
+    if (!s || s.length > limit) return '';
+    const regs = (global.ZAB && global.ZAB.lexicon && global.ZAB.lexicon.aiDisclosureLabels) || [];
+    for (let i = 0; i < regs.length; i++) {
+      const m = s.match(regs[i]);
+      if (m) return m[0];
+    }
+    return '';
+  }
+
   ZAB.features = {
     normalizeText: normalizeText,
     splitSentences: splitSentences,
@@ -96,6 +116,7 @@
     cv: cv,
     clamp: clamp,
     countMatches: countMatches,
-    hashText: hashText
+    hashText: hashText,
+    matchDisclosure: matchDisclosure
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

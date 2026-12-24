@@ -16,15 +16,18 @@
   "author": "某某",
   "url": "https://www.zhihu.com/question/xxx/answer/yyy",
   "hash": "a1b2c3d4",
+  "source": "rule",
   "score": 0.91,
   "raw": 8.4,
   "snippet": "最多 300 字正文片段……",
   "reasons": ["AI 腔连接词（首先/其次/值得注意/综上…）", "残留 Markdown 标记（**加粗**、# 标题）"],
-  "detector": "rules-v0.1"
+  "detector": "rules-v0.2"
 }
 ```
 
 - `kind`：`false_positive` 表示被隐藏但实际是真人；`confirmed` 表示用户确认是 AI
+- `source`：`rule` 表示规则打分命中；`label` 表示平台标注直屏蔽（`label` 条目恢复时不记入 `false_positive`）
+- `raw`：规则打分的原始加权和；平台标注条目固定为 99
 - `hash`：正文的 FNV-1a 哈希，用于去重，不可逆
 - `snippet`：正文前 300 字，用于复核判定
 
@@ -39,7 +42,8 @@
 - `label`：`ai` 或 `human`
 - `text`：正文纯文本，段落用换行分隔
 - `dom`：可选，DOM 结构计数（加粗、列表项、标题数量）
-- 优先收录难例：真人但结构工整、AI 但很短或被改过、当前规则判错的边界样本
+- 优先收录难例：真人但结构工整、AI 但很短或被改过、当前规则判错的边界样本（例如“精修经历体”：有具体数字和口语的 AI 改写）
+- 标注样本请自行改写或仅保留 ≤300 字片段，避免整篇转载他人回答；标注文件按 CC BY-SA 4.0 共享
 
 ## 提交方式
 

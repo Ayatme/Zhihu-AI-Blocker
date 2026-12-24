@@ -3,7 +3,7 @@
  *
  * 设计原则：
  * - 每个 delta 都对应一条人能看懂的理由，方便误判时向用户解释。
- * - 权重是 v0.1 的初始值，需要用真实标注案例（data/）校准，不要当成真理。
+ * - 权重是 v0.2 的初始值，依据首批社区案例手工校准，仍需要用真实标注案例（data/）继续修正。
  * - 这是"基线层"。后续会加入本地小模型，这里只负责规则可覆盖的部分。
  */
 (function (global) {
@@ -12,7 +12,7 @@
   const F = ZAB.features;
 
   const DEFAULT_THRESHOLD = 0.78;
-  const CENTER = 5.0; // raw 分数等于 CENTER 时置信度为 0.5
+  const CENTER = 4.6; // raw 分数等于 CENTER 时置信度为 0.5
   const SCALE = 1.5;
 
   function sigmoid(x) {
@@ -22,6 +22,19 @@
   function round(n, digits) {
     const k = Math.pow(10, digits);
     return Math.round(n * k) / k;
+  }
+
+  function countList(text, list) {
+    let n = 0;
+    for (let i = 0; i < list.length; i++) n += F.countMatches(text, list[i]);
+    return n;
+  }
+
+  function distinctTerms(text, terms, into) {
+    for (let i = 0; i < terms.length; i++) {
+      if (text.indexOf(terms[i]) !== -1) into.add(terms[i]);
+    }
+    return into;
   }
 
   /**
@@ -76,29 +89,25 @@
     add('closing', '模板化结尾或升华（"希望对你有所帮助""综上"）', closeHits >= 2 ? 2.4 : closeHits === 1 ? 1.8 : 0);
 
     // 3. AI 腔连接词
-    let connHits = 0;
-    for (let i = 0; i < L.aiConnectors.length; i++) connHits += F.countMatches(text, L.aiConnectors[i]);
+    const connHits = countList(text, L.aiConnectors);
     const connDensity = len > 0 ? (connHits / len) * 100 : 0;
     let connDelta = 0;
     if (connHits >= 5 && connDensity >= 0.45) connDelta = 2.8;
     else if (connHits >= 3 && connDensity >= 0.4) connDelta = 2.0;
     else if (connHits >= 2 && connDensity >= 0.35) connDelta = 1.2;
     else if (connDensity >= 0.7) connDelta = 1.0;
-    add('connector', 'AI 腔连接词（首先/其次/值得注意/综上…）', connDelta);
+    add('connector', 'AI 腔连接词（首先/其次/值得注意/这意味着…）', connDelta);
 
     // 4. 残留 Markdown
-    let md = 0;
-    for (let i = 0; i < L.markdownPatterns.length; i++) md += F.countMatches(text, L.markdownPatterns[i]);
+    const md = countList(text, L.markdownPatterns);
     add('markdown', '残留 Markdown 标记（**加粗**、# 标题）', md >= 1 ? 2.2 : 0);
 
     // 5. 编号 / 小标题式分段
-    let numbered = 0;
-    for (let i = 0; i < L.boldHeadingPatterns.length; i++) numbered += F.countMatches(text, L.boldHeadingPatterns[i]);
+    const numbered = countList(text, L.boldHeadingPatterns);
     add('numbered', '编号 / 小标题式分段', numbered >= 3 ? 1.3 : numbered === 2 ? 0.7 : 0);
 
     // 5.1 总分式框架句
-    let framingHits = 0;
-    for (let i = 0; i < L.aiFraming.length; i++) framingHits += F.countMatches(text, L.aiFraming[i]);
+    const framingHits = countList(text, L.aiFraming);
     add('framing', '总分式框架句（"可以从以下几个方面入手"）', framingHits >= 2 ? 2.2 : framingHits === 1 ? 1.6 : 0);
 
     // 5.2 小标题与正文交替：短行后面紧跟正文段，才算"小标题"
@@ -132,14 +141,82 @@
       add('uniformParagraphs', '段落长度过于均匀', 1.0);
     }
 
-    // 10. 排比 / 对称句式
-    let parallel = 0;
-    for (let i = 0; i < L.parallelismPatterns.length; i++) parallel += F.countMatches(text, L.parallelismPatterns[i]);
-    add('parallelism', '排比 / 对称句式（"不是…而是…"）', parallel >= 2 ? 1.2 : parallel === 1 ? 0.4 : 0);
+    // 10. 排比 / 二元对立句式（"不是…而是…"是英文 not X, but Y 的硬翻）
+    const parallel = countList(text, L.parallelismPatterns);
+    add('parallelism', '排比 / 二元对立句式（"不是…而是…"）', parallel >= 3 ? 1.8 : parallel === 2 ? 1.0 : parallel === 1 ? 0.4 : 0);
 
-    // 11. 破折号频繁
-    const emDash = F.countMatches(text, /——/);
-    if (emDash >= 2 && len > 250) add('emDash', '破折号频繁', 0.8);
+    // 10.0 泛化第二人称（"你去问任何一个…都会告诉你"）
+    const genericYou = countList(text, L.genericYouPatterns);
+    add('genericYou', '泛化第二人称（"你会发现 / 你去问任何一个…"）', genericYou >= 2 ? 0.8 : genericYou === 1 ? 0.4 : 0);
+
+    // 10.1 断言式短段连排（"套利不是单点动作。它是一根链。"）
+    const shortAssert = paragraphs.filter(function (p) {
+      return p.length >= 6 && p.length <= 20 && /[。！？!?]$/.test(p);
+    }).length;
+    if (paragraphs.length >= 8 && shortAssert >= 4 && shortAssert / paragraphs.length >= 0.3) {
+      add('staccato', '断言式短段连排', 0.8);
+    }
+
+    // 10.2 分点条目过于整齐（把每个点照顾得过于公平）
+    const listParas = paragraphs.filter(function (p) {
+      return p.length >= 12 && /^(?:首先|其次|再次|最后|第[一二三四五六七八九十]|其[一二三四五]|[一二三四五六七八九十][、.．]|\d+[.、．）)]|[（(]\d+[）)])/.test(p);
+    });
+    if (listParas.length >= 3 && F.cv(listParas.map(function (p) { return p.length; })) < 0.3) {
+      add('balancedList', '分点条目长度过于整齐', 1.0);
+    }
+
+    // 11. 破折号频繁（AI 拿它当英文 which is / 后补定语从句用）
+    const emDash = F.countMatches(text, /——|--|—/);
+    if (len > 180) {
+      if (emDash >= 5) add('emDash', '破折号频繁（后补说明式）', 1.4);
+      else if (emDash >= 3) add('emDash', '破折号偏多', 1.0);
+      else if (emDash >= 2) add('emDash', '使用破折号', 0.5);
+    }
+
+    // 11.1 引号过多（拿引号给概念打光 / 制造"别有意味"）
+    const quotePairs = (text.match(/“[^”\n]{1,40}”/g) || []).length;
+    if (len >= 180 && quotePairs > 0) {
+      const qDensity = quotePairs / (len / 500);
+      if (quotePairs >= 6 && qDensity >= 1.2) add('quotes', '引号过多（强调 / 术语包装）', 1.2);
+      else if (quotePairs >= 4 && qDensity >= 1.0) add('quotes', '引号偏多', 1.0);
+      else if (quotePairs >= 6) add('quotes', '引号偏多', 0.6);
+      else if (quotePairs >= 3 && qDensity >= 2.0) add('quotes', '引号偏密', 0.6);
+    }
+
+    // 11.2 刻意口语化：单独出现不算，正式框架里硬插"说白了 / 掰开揉碎"才算
+    const perf = countList(text, L.performativeColloquial);
+    if (len >= 200 && perf >= 2 && connHits + framingHits >= 2) {
+      add('performativeColloquial', '刻意口语化（正式论述里夹"说白了/掰开揉碎"）', Math.min(1.4, 0.6 + perf * 0.3));
+    } else if (len >= 200 && perf === 1 && connHits >= 3) {
+      add('performativeColloquial', '刻意口语化（正式论述里夹口语）', 0.5);
+    }
+
+    // 11.3 公文 / 维基 / 教科书式固定搭配
+    const formal = countList(text, L.formalCollocations);
+    add('formalCollocation', '公文 / 维基 / 教科书式固定搭配', formal >= 3 ? 1.8 : formal === 2 ? 1.2 : formal === 1 ? 0.5 : 0);
+
+    // 11.4 万能动词"进行 + 抽象名词"
+    const uni = countList(text, L.universalVerbPatterns);
+    add('universalVerb', '万能动词（"进行分析 / 进行优化"）', uni >= 2 ? 1.0 : uni === 1 ? 0.4 : 0);
+
+    // 11.5 知识点 / 术语堆积（经济学、心理学、管理学重灾区）
+    const jargonSet = new Set();
+    distinctTerms(text, L.aiJargon, jargonSet);
+    for (let i = 0; i < L.jargonSuffixPatterns.length; i++) {
+      const r = new RegExp(L.jargonSuffixPatterns[i].source, 'g');
+      let m;
+      while ((m = r.exec(text)) !== null) {
+        jargonSet.add(m[0]);
+        if (m[0].length === 0) r.lastIndex++;
+      }
+    }
+    const jn = jargonSet.size;
+    add('jargon', '知识点 / 术语堆积（效应、偏差、理论…）', jn >= 5 ? 2.0 : jn === 4 ? 1.6 : jn === 3 ? 1.1 : jn === 2 ? 0.5 : 0);
+
+    // 11.6 AI 腔比喻 / 商业黑话 / 宏大意象
+    const metaSet = distinctTerms(text, L.aiMetaphors, new Set());
+    const mn = metaSet.size;
+    add('metaphor', 'AI 腔比喻 / 商业黑话（飞轮、护城河、闭环…）', mn >= 3 ? 1.4 : mn === 2 ? 0.9 : mn === 1 ? 0.3 : 0);
 
     // 12. emoji 偏多
     const emoji = (text.match(/\p{Extended_Pictographic}/gu) || []).length;
@@ -158,31 +235,46 @@
     if (digits === 0 && len >= 300) add('noSpecifics', '通篇没有具体数字或细节', 0.8);
 
     // 15. 套话 / 升华句
-    let cliche = 0;
-    for (let i = 0; i < L.clichePatterns.length; i++) cliche += F.countMatches(text, L.clichePatterns[i]);
+    const cliche = countList(text, L.clichePatterns);
     add('cliche', '套话 / 升华句', cliche >= 2 ? 2.0 : cliche === 1 ? 1.0 : 0);
+
+    // 15.1 结尾强行升华 / 拔高（只看文末 200 字）
+    const tailElev = text.slice(Math.max(0, len - 200));
+    const elev = countList(tailElev, L.elevationPatterns);
+    add('elevation', '结尾强行升华 / 拔高（"说到底""共勉""未来可期"）', elev >= 2 ? 2.0 : elev === 1 ? 1.4 : 0);
+
+    // 15.2 设问式推进（"为什么…？为什么…？"）
+    const qMarks = (text.match(/[？?]/g) || []).length;
+    const whyQ = countList(text, L.rhetoricalQuestions);
+    if (len >= 200 && qMarks >= 3 && whyQ >= 2) add('rhetorical', '设问式推进（"为什么…？为什么…？"）', 0.8);
 
     // ==================== 真人侧证据（负分） ====================
 
     // 16. 口语 / 网络用语
-    let slang = 0;
-    for (let i = 0; i < L.slang.length; i++) slang += F.countMatches(text, L.slang[i]);
-    add('slang', '口语 / 网络用语', slang >= 2 ? -1.8 : slang === 1 ? -0.8 : 0);
+    // 注意：AI 也会刻意插口语（见 performativeColloquial），所以这里的减分不宜过重。
+    const slang = countList(text, L.slang);
+    add('slang', '口语 / 网络用语', slang >= 2 ? -1.2 : slang === 1 ? -0.6 : 0);
 
     // 17. 第一人称亲历叙事
-    let personal = 0;
-    for (let i = 0; i < L.personalExperience.length; i++) personal += F.countMatches(text, L.personalExperience[i]);
-    add('personal', '第一人称亲历叙事', personal >= 2 ? -2.0 : personal === 1 ? -1.4 : 0);
+    const personal = countList(text, L.personalExperience);
+    let personalDelta = personal >= 2 ? -2.0 : personal === 1 ? -1.4 : 0;
+
+    // 17.1 模板化第一人称（"我有个朋友 / 我曾经"）：既是 AI 证据，也抵消亲历减分
+    const fake = countList(text, L.falsePersonalPatterns);
+    if (fake > 0) {
+      personalDelta = personalDelta * 0.5;
+      add('falsePersonal', '模板化第一人称（"我有个朋友 / 我曾经"）', fake >= 2 ? 1.8 : 1.2);
+    }
+    add('personal', '第一人称亲历叙事', personalDelta);
 
     // 18. 知乎真人写作习惯
-    let zhihu = 0;
-    for (let i = 0; i < L.zhihuMarkers.length; i++) zhihu += F.countMatches(text, L.zhihuMarkers[i]);
+    const zhihu = countList(text, L.zhihuMarkers);
     add('zhihuMarkers', '知乎真人习惯（谢邀 / 利益相关 / 以上…）', zhihu >= 2 ? -2.2 : zhihu === 1 ? -1.2 : 0);
 
-    // 19. 句长起伏大
+    // 19. 句长起伏大（AI 也会写短句制造节奏，所以这里减分要克制）
     if (sentences.length >= 5) {
-      if (sentenceCV >= 0.85) add('sentenceVariety', '句长起伏大', -1.6);
-      else if (sentenceCV >= 0.65) add('sentenceVariety', '句长起伏较大', -1.0);
+      if (sentenceCV >= 0.85) add('sentenceVariety', '句长起伏大', -0.8);
+      else if (sentenceCV >= 0.65) add('sentenceVariety', '句长起伏较大', -0.5);
     }
 
     // 20. 标点随意（段落常不带句末标点 / 重复标点）
@@ -207,8 +299,7 @@
     add('particles', '语气词', particles >= 2 ? -1.0 : particles === 1 ? -0.4 : 0);
 
     // 22. 具体年份 / 金额 / 比例
-    let nums = 0;
-    for (let i = 0; i < L.specificNumberPatterns.length; i++) nums += F.countMatches(text, L.specificNumberPatterns[i]);
+    const nums = countList(text, L.specificNumberPatterns);
     if (nums >= 3) add('specificNumbers', '具体年份 / 金额 / 比例较多', -1.0);
     else if (nums >= 2) add('specificNumbers', '有具体年份 / 金额 / 比例', -0.5);
 

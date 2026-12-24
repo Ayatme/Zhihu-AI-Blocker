@@ -37,6 +37,13 @@
 
   const STYLE_ID = 'zab-style';
   const MAX_SIGNALS_IN_STATE = 6;
+  // 找平台标注时跳过的区域：正文、标题、评论区、作者信息。
+  // 这些地方可能出现"如何评价包含 AI 辅助创作标签"之类的句子，不能当标注。
+  const LABEL_EXCLUDE =
+    '.Comments-container, .CommentItem, .RichText, .Post-RichText, .RichContent-inner, ' +
+    '.ContentItem-title, .QuestionItem-title, .Post-Title, .AuthorInfo, .UserLink, h1, h2, h3';
+  const LABEL_ATTRS = ['title', 'aria-label', 'data-tooltip'];
+  const SKIP_TAGS = /^(?:SCRIPT|STYLE|NOSCRIPT|TEXTAREA|TEMPLATE)$/;
 
   const settings = Object.assign({}, ZAB.DEFAULTS);
   const records = new Map(); // id -> record
@@ -163,6 +170,57 @@
     return { id: id, type: type, title: title, author: author };
   }
 
+  /**
+   * 在卡片元信息区里找平台的 AI 创作标注（如"包含 AI 辅助创作"）。
+   * 只看正文 / 标题 / 作者 / 评论区之外的短文本，以及 title / aria-label 等属性，
+   * 避免把正文里讨论"AI 辅助创作"的句子误当成标注。
+   */
+  function findDisclosureLabel(root, contentEl) {
+    if (!root) return null;
+
+    // 1) 短文本节点
+    if (root.ownerDocument && root.ownerDocument.createTreeWalker) {
+      const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      let node;
+      while ((node = walker.nextNode())) {
+        const raw = node.nodeValue;
+        if (!raw || raw.length > 80) continue;
+        const hit = F.matchDisclosure(raw, 80);
+        if (!hit) continue;
+        const parent = node.parentElement;
+        if (!parent) continue;
+        if (SKIP_TAGS.test(parent.tagName)) continue;
+        if (contentEl && (parent === contentEl || contentEl.contains(parent))) continue;
+        if (parent.closest && parent.closest(LABEL_EXCLUDE)) continue;
+        return { text: hit, via: 'text' };
+      }
+    }
+
+    // 2) 属性兜底：有些标注只挂在 tooltip / aria-label 上
+    const nodes = root.querySelectorAll('[title], [aria-label], [data-tooltip]');
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (contentEl && (el === contentEl || contentEl.contains(el))) continue;
+      if (el.closest && el.closest(LABEL_EXCLUDE)) continue;
+      for (let j = 0; j < LABEL_ATTRS.length; j++) {
+        const val = el.getAttribute(LABEL_ATTRS[j]);
+        const hit = val ? F.matchDisclosure(val, 80) : '';
+        if (hit) return { text: hit, via: LABEL_ATTRS[j] };
+      }
+    }
+    return null;
+  }
+
+  function makeLabelResult(label) {
+    return {
+      score: 1,
+      raw: 99,
+      hard: true, // 平台标注：无条件命中，不走阈值
+      signals: [{ id: 'platformLabel', label: '平台标注："' + label.text + '"', delta: 0, hard: true }],
+      meta: { label: label.text, via: label.via, length: 0, sentenceCV: 0 }
+    };
+  }
+
   // ---------------------------------------------------------------------------
   // 检测与隐藏
   // ---------------------------------------------------------------------------
@@ -183,33 +241,43 @@
     }
 
     const contentEl = pickContent(root);
-    if (!contentEl) {
+    const label = findDisclosureLabel(root, contentEl);
+
+    if (!label && !contentEl) {
       root.dataset.zabState = 'empty';
       return null;
     }
 
-    const text = extractText(contentEl);
-    if (text.length < settings.minLength) {
+    const text = contentEl ? extractText(contentEl) : '';
+    // 平台已标注的直接进入判定，不受最小正文长度限制（标注本身就是证据）
+    if (!label && text.length < settings.minLength) {
       root.dataset.zabState = 'short';
       return null;
     }
 
-    const info = buildInfo(root, text);
+    const info = buildInfo(root, text || (label ? label.text : ''));
 
     // 同一内容（同 id）可能因为 SPA 重渲染换成新的 DOM 节点
     const existing = records.get(info.id);
     if (existing) {
+      let touched = false;
       if (existing.root !== root) {
         existing.root = root;
         existing.contentEl = contentEl;
         existing.info = info;
+        root.classList.toggle('zab-hidden', existing.hidden);
         root.dataset.zabState = existing.hidden ? 'hidden' : 'clean';
-        if (existing.hidden) root.classList.add('zab-hidden');
+        touched = true;
       }
-      return null;
+      // 先前按正文判为正常，后来平台补上了 AI 标注：升级为直屏蔽
+      if (label && !existing.result.hard) {
+        existing.result = makeLabelResult(label);
+        touched = true;
+      }
+      return touched ? existing : null;
     }
 
-    const result = ZAB.scorer.score(text, extractDomFeatures(contentEl));
+    const result = label ? makeLabelResult(label) : ZAB.scorer.score(text, extractDomFeatures(contentEl));
     const rec = {
       id: info.id,
       root: root,
@@ -225,12 +293,9 @@
   }
 
   function shouldHide(rec) {
-    return (
-      settings.enabled &&
-      rec.text.length >= settings.minLength &&
-      !restored.has(rec.id) &&
-      rec.result.score >= settings.threshold
-    );
+    if (!settings.enabled || restored.has(rec.id)) return false;
+    if (rec.result.hard) return settings.blockLabeled !== false;
+    return rec.text.length >= settings.minLength && rec.result.score >= settings.threshold;
   }
 
   function applyRecord(rec) {
@@ -314,22 +379,25 @@
         title: rec.info.title,
         author: rec.info.author,
         type: rec.info.type,
+        source: rec.result.hard ? 'label' : 'rule',
         score: rec.result.score,
         raw: rec.result.raw,
-        hash: hash(rec.text),
-        snippet: rec.text.slice(0, 200),
+        hash: hash(rec.text || rec.info.title),
+        snippet: (rec.text || '').slice(0, 200),
         reasons: rec.result.signals.slice(0, MAX_SIGNALS_IN_STATE).map(function (s) {
           return { label: s.label, delta: s.delta };
         })
       });
     }
     hidden.sort(function (a, b) {
+      if (a.source !== b.source) return a.source === 'label' ? -1 : 1;
       return b.score - a.score;
     });
     return {
       url: location.href,
       hidden: hidden,
       hiddenCount: hidden.length,
+      labeledCount: hidden.filter(function (h) { return h.source === 'label'; }).length,
       scanned: records.size,
       enabled: settings.enabled,
       threshold: settings.threshold,
@@ -374,14 +442,15 @@
       title: rec.info.title,
       author: rec.info.author,
       url: location.href.split('#')[0],
-      hash: hash(rec.text),
+      hash: hash(rec.text || rec.info.title),
+      source: rec.result.hard ? 'label' : 'rule',
       score: rec.result.score,
       raw: rec.result.raw,
-      snippet: rec.text.slice(0, 300),
+      snippet: (rec.text || '').slice(0, 300),
       reasons: rec.result.signals.slice(0, MAX_SIGNALS_IN_STATE).map(function (s) {
         return s.label;
       }),
-      detector: 'rules-v0.1'
+      detector: 'rules-v0.2'
     };
     try {
       chrome.storage.local.get({ zab_feedback: [] }, function (data) {
@@ -402,7 +471,8 @@
     rec.hidden = false;
     rec.root.classList.remove('zab-hidden');
     rec.root.dataset.zabState = 'clean';
-    recordFeedback('false_positive', rec);
+    // 平台标注不是检测器的误判，恢复时不记入误判样本
+    if (!rec.result.hard) recordFeedback('false_positive', rec);
   }
 
   function confirm(id) {
@@ -444,6 +514,7 @@
   function applyStoredSettings(values) {
     if (!values) return;
     if (typeof values.enabled === 'boolean') settings.enabled = values.enabled;
+    if (typeof values.blockLabeled === 'boolean') settings.blockLabeled = values.blockLabeled;
     const t = Number(values.threshold);
     if (isFinite(t) && t > 0 && t < 1) settings.threshold = t;
     const m = Number(values.minLength);
@@ -536,6 +607,7 @@
           id: r.id,
           title: r.info.title,
           hidden: r.hidden,
+          source: r.result.hard ? 'label' : 'rule',
           score: r.result.score,
           raw: r.result.raw,
           length: r.text.length,

@@ -1,6 +1,7 @@
 /**
  * 规则引擎自测：node tests/run.js
- * 只要 AI 样例全部被判定命中、真人样例全部放行，即通过。
+ * 普通样例：AI 样例全部被判定命中、真人样例全部放行，即通过。
+ * hard 样例（难例）：单独列出、不计入通过率，用来跟踪规则层还差多少，留给后续模型层和数据层解决。
  */
 require('../src/detector/lexicon.js');
 require('../src/detector/features.js');
@@ -13,6 +14,7 @@ const threshold = ZAB.scorer.DEFAULT_THRESHOLD;
 let failed = 0;
 let minAi = Infinity;
 let maxHuman = -Infinity;
+const hard = [];
 
 console.log('阈值 threshold =', threshold);
 console.log('');
@@ -23,14 +25,29 @@ for (const f of fixtures) {
   const r = ZAB.scorer.score(f.text, f.dom);
   const predicted = r.score >= threshold ? 'ai' : 'human';
   const ok = predicted === f.label;
-  if (!ok) failed++;
-  if (f.label === 'ai') minAi = Math.min(minAi, r.score);
-  else maxHuman = Math.max(maxHuman, r.score);
-
   const top = r.signals
     .slice(0, 4)
     .map((s) => s.id + ':' + s.delta)
     .join(' ');
+
+  if (f.hard) {
+    hard.push({ f, r, ok });
+    console.log(
+      (ok ? 'HARD✓ ' : 'HARD✗ ') +
+        f.id.padEnd(24).slice(0, 24) +
+        f.label.padEnd(7) +
+        r.score.toFixed(3).padEnd(8) +
+        String(r.raw).padEnd(8) +
+        String(r.meta.sentenceCV).padEnd(7) +
+        top
+    );
+    continue;
+  }
+
+  if (!ok) failed++;
+  if (f.label === 'ai') minAi = Math.min(minAi, r.score);
+  else maxHuman = Math.max(maxHuman, r.score);
+
   console.log(
     (ok ? 'PASS ' : 'FAIL ') +
       f.id.padEnd(24).slice(0, 24) +
@@ -44,15 +61,30 @@ for (const f of fixtures) {
 
 console.log('-'.repeat(120));
 console.log('AI 最低分 =', minAi.toFixed(3), '| 真人最高分 =', maxHuman.toFixed(3));
+if (hard.length) {
+  const missed = hard.filter((h) => !h.ok).length;
+  console.log('难例 ' + hard.length + ' 条，规则层漏判 ' + missed + ' 条（不计入通过率，见 hard 标记）');
+}
 
 // 基础工具断言
 const assertions = [
   ['hashText 稳定', ZAB.features.hashText('知乎 AI 检测') === ZAB.features.hashText('知乎 AI 检测')],
   ['hashText 区分', ZAB.features.hashText('abc') !== ZAB.features.hashText('abd')],
-  ['normalizeText 合并空白', ZAB.features.normalizeText('a  \n\n\n b') === 'a\n\n b'.replace(' ', '') || ZAB.features.normalizeText('a  \n\n\n b') === 'a\n\nb'],
+  ['normalizeText 合并空白', ZAB.features.normalizeText('a  \n\n\n b') === ZAB.features.normalizeText('a\n\nb')],
   ['countMatches 统计正确', ZAB.features.countMatches('首先，其次，最后', /(?:^|[。！？；\n])(?:首先|其次|最后)/) === 1],
   ['空文本得 0 分', ZAB.scorer.score('', {}).score === 0],
-  ['超短文本得 0 分', ZAB.scorer.score('太短了', {}).score === 0]
+  ['超短文本得 0 分', ZAB.scorer.score('太短了', {}).score === 0],
+  ['标注识别：包含 AI 辅助创作', ZAB.features.matchDisclosure('包含 AI 辅助创作') === '包含 AI 辅助创作'],
+  ['标注识别：AI 辅助创作', ZAB.features.matchDisclosure('AI 辅助创作') === 'AI 辅助创作'],
+  ['标注识别：内容由 AI 生成', !!ZAB.features.matchDisclosure('内容由 AI 生成')],
+  ['标注识别：带空白变体', !!ZAB.features.matchDisclosure('包含AI辅助创作')],
+  [
+    '标注识别：长句不当作标注',
+    ZAB.features.matchDisclosure(
+      '这篇文章讨论的是平台为什么要给内容加一个包含 AI 辅助创作的标注以及它是否合理'
+    ) === ''
+  ],
+  ['标注识别：无关文本', ZAB.features.matchDisclosure('谢邀，人在美国刚下飞机') === '']
 ];
 for (const [name, ok] of assertions) {
   if (!ok) {

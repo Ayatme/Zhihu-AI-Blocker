@@ -3,6 +3,7 @@
 
   const DEFAULTS = globalThis.ZAB.DEFAULTS;
   const enabled = document.getElementById('enabled');
+  const blockLabeled = document.getElementById('blockLabeled');
   const threshold = document.getElementById('threshold');
   const thresholdOut = document.getElementById('thresholdOut');
   const minLength = document.getElementById('minLength');
@@ -26,6 +27,7 @@
   function persist() {
     const payload = {
       enabled: enabled.checked,
+      blockLabeled: blockLabeled.checked,
       threshold: Number(threshold.value),
       minLength: clampInt(minLength.value, 20, 1000, DEFAULTS.minLength)
     };
@@ -42,12 +44,14 @@
 
   function apply(values) {
     enabled.checked = values.enabled !== false;
+    blockLabeled.checked = values.blockLabeled !== false;
     threshold.value = String(values.threshold);
     minLength.value = String(values.minLength);
     paintThreshold();
   }
 
   enabled.addEventListener('change', persist);
+  blockLabeled.addEventListener('change', persist);
 
   threshold.addEventListener('input', paintThreshold);
   threshold.addEventListener('change', persist);

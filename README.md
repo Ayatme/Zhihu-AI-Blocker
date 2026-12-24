@@ -18,12 +18,21 @@
 
 ## 安装（开发者模式）
 
-1. 下载或克隆本仓库
+**方式 A：下载 Release 压缩包（推荐）**
+
+1. 到 [Releases](https://github.com/Ayatme/Zhihu-AI-Blocker/releases) 下载最新的 `zhihu-ai-blocker-vX.Y.Z.zip`，解压到任意文件夹
+2. Chrome 打开 `chrome://extensions`，打开右上角“开发者模式”
+3. 点“加载已解压的扩展程序”，选择解压后的文件夹（含 `manifest.json` 的那一层）
+4. 打开知乎，扩展图标出现红色数字即表示本页隐藏了 N 条
+
+**方式 B：克隆仓库加载**
+
+1. `git clone https://github.com/Ayatme/Zhihu-AI-Blocker.git`
 2. Chrome 打开 `chrome://extensions`，打开右上角“开发者模式”
 3. 点“加载已解压的扩展程序”，选择仓库根目录（含 `manifest.json` 的那一层）
 4. 打开知乎，扩展图标出现红色数字即表示本页隐藏了 N 条
 
-不需要构建步骤，没有 npm 依赖。
+不想装扩展也可以先看 `demo/mock-zhihu.html` 的效果。不需要构建步骤，没有 npm 依赖。
 
 ## 使用
 

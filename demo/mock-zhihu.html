@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>模拟知乎页面 · 知乎 AI 回答屏蔽演示</title>
+  <style>
+    :root {
+      --bg: #f6f6f6;
+      --card: #ffffff;
+      --fg: #121212;
+      --muted: #8590a6;
+      --blue: #0066ff;
+      --border: #ebebeb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .demo-bar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #1f2328;
+      color: #fff;
+      padding: 10px 16px;
+      font-size: 13px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      align-items: center;
+    }
+    .demo-bar strong { color: #ffd666; font-weight: 600; }
+    .feed {
+      max-width: 694px;
+      margin: 16px auto 60px;
+      padding: 0 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .TopstoryItem {
+      background: var(--card);
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      padding: 16px 20px;
+    }
+    .ContentItem-title {
+      margin: 0 0 6px;
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+    .ContentItem-meta {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .UserLink-link { color: inherit; text-decoration: none; }
+    .RichText { font-size: 15px; }
+    .RichText p { margin: 0 0 10px; }
+    .RichText ul { margin: 0 0 10px; padding-left: 22px; }
+    .RichText li { margin: 2px 0; }
+    .demo-foot {
+      max-width: 694px;
+      margin: 0 auto 40px;
+      padding: 0 20px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-bar">
+    <span>演示模式（未安装扩展，直接加载检测脚本）</span>
+    <span id="demoStatus">等待脚本扫描…</span>
+  </div>
+  <main class="feed" id="feed"></main>
+  <p class="demo-foot">说明：本页模拟知乎信息流的卡片结构（TopstoryItem &gt; ContentItem AnswerItem &gt; RichText）。被判定为 AI 的卡片会被整卡隐藏，因此不会出现在下方列表中；顶部状态栏会显示实际检测与隐藏的数量。</p>
+  <details class="demo-foot">
+    <summary>调试：各卡片打分明细</summary>
+    <pre id="debugOut" style="white-space: pre-wrap; font-size: 12px"></pre>
+  </details>
+
+  <script>
+    // 与 tests/fixtures.js 对应的演示数据（AI 4 条 + 真人 3 条）
+    const cards = [
+      {
+        type: 'answer',
+        title: '如何提高自己的专注力？',
+        author: '效率研究所',
+        html:
+          '<p>在当今信息爆炸的时代，专注力已经成为一种稀缺资源。想要提高专注力，可以从以下几个方面入手：</p>' +
+          '<p>首先，营造一个安静的工作环境。尽量减少外界干扰，把手机调成静音，关闭不必要的通知。</p>' +
+          '<p>其次，制定清晰的任务计划。将大目标拆解为可执行的小步骤，每完成一项就给自己一点正向反馈。</p>' +
+          '<p>再次，采用番茄工作法。专注工作25分钟，然后休息5分钟，让大脑得到充分放松。</p>' +
+          '<p>最后，保持规律的作息。充足的睡眠和适度的运动，能够显著提升大脑的专注能力。</p>' +
+          '<p>总的来说，专注力的提升不是一蹴而就的，而是需要长期坚持。希望以上方法对你有所帮助！</p>'
+      },
+      {
+        type: 'answer',
+        title: '如何系统地学习一个新领域？',
+        author: '成长笔记',
+        html:
+          '<p>这个问题可以从三个维度来看。</p>' +
+          '<p>**1. 认知层面**</p>' +
+          '<p>首先要理解，这个问题的本质是信息差。</p>' +
+          '<p>**2. 方法层面**</p>' +
+          '<p>其次要建立一套可复用的流程。具体包括：</p>' +
+          '<ul><li>明确输入与输出</li><li>拆解关键步骤</li><li>设置检查点</li></ul>' +
+          '<p>**3. 心态层面**</p>' +
+          '<p>最后要保持耐心。任何能力的提升都需要时间积累。</p>' +
+          '<p>总的来说，这不是一个简单的问题，而是一个系统工程。希望这些内容能对你有所启发。</p>'
+      },
+      {
+        type: 'answer',
+        title: '跳槽前需要做哪些准备？',
+        author: '职场加速器',
+        html:
+          '<p>作为一个在职场摸爬滚打多年的人，我想和你分享一些关于跳槽的建议。</p>' +
+          '<p>首先，在跳槽之前一定要想清楚自己的职业规划。盲目跳槽往往只会让你陷入更大的焦虑。</p>' +
+          '<p>其次，要提前做好充分的准备。简历、作品集、面试话术，每一项都需要认真打磨。与此同时，也要多了解目标公司的业务和文化。</p>' +
+          '<p>最后，离职时要保持体面。好聚好散，行业圈子很小，口碑很重要。</p>' +
+          '<p>总而言之，跳槽是一次重新选择的机会，而不是逃避问题的出口。希望以上建议对你有所帮助！</p>'
+      },
+      {
+        type: 'answer',
+        title: '怎样改善睡眠质量？',
+        author: '健康小百科',
+        html:
+          '<p>想要改善睡眠质量，可以从以下几个方面入手：</p>' +
+          '<p>一、建立规律的作息</p>' +
+          '<p>每天尽量在同一时间上床和起床，即使是周末也不要相差太多。</p>' +
+          '<p>二、睡前远离电子屏幕</p>' +
+          '<p>手机和电脑发出的蓝光会抑制褪黑素分泌，让大脑误以为还是白天。</p>' +
+          '<p>三、营造舒适的睡眠环境</p>' +
+          '<p>保持卧室安静、黑暗和凉爽，选择适合自己的枕头和床垫。</p>' +
+          '<p>💡 小贴士：睡前可以喝一杯温牛奶，或者做几分钟深呼吸放松身心。</p>' +
+          '<p>睡眠不是浪费时间，而是身体修复的黄金时段。愿你今晚睡个好觉！</p>'
+      },
+      {
+        type: 'answer',
+        title: '在互联网公司实习是什么体验？',
+        author: '土豆炖牛肉',
+        html:
+          '<p>谢邀。说个我自己的事吧。我大四那年在一家小公司实习，组里就我一个实习生，mentor 天天让我改 PPT。当时真的挺崩溃的，天天加班到十一点，回宿舍还要写毕设。后来我学乖了，每次改之前先问清楚到底要什么风格，来回改的次数少了一半。所以我觉得，实习最重要的不是干多少活，而是学会跟人沟通。以上。</p>'
+      },
+      {
+        type: 'answer',
+        title: '数据库连接池应该怎么配置？',
+        author: '写代码的老王',
+        html:
+          '<p>先说结论：别买。</p>' +
+          '<p>我是做后端开发的，去年我们组接了个类似的项目，用的是 Go + PostgreSQL，踩了不少坑。</p>' +
+          '<p>首先，数据库连接池别开太大，我们一开始配了 200，结果压测的时候直接把 PG 打挂了，后来改成 50 才稳。</p>' +
+          '<p>其次，那个 ORM 的自动迁移千万别在生产环境用，我同事有一次手滑，一条 migrate 下去，把线上表的索引删了，笑死。</p>' +
+          '<p>所以我的建议是：能自己写 SQL 就自己写，别偷懒。</p>' +
+          '<p>以上。</p>'
+      },
+      {
+        type: 'answer',
+        title: 'SQL 查询很慢，有哪些优化思路？',
+        author: '数据打工人',
+        html:
+          '<p>我自己是做数据分析的，这题必须答一下。</p>' +
+          '<p>先说结论：SQL 优化 80% 的问题出在索引和执行计划上，剩下的才是硬件。</p>' +
+          '<p>上个月刚给公司一张报表做过优化，原来跑 40 分钟，加了个联合索引之后 12 秒出结果。具体做了什么：</p>' +
+          '<ul><li>看执行计划，发现全表扫描</li><li>把过滤条件里区分度最高的字段放在联合索引最左边</li><li>避免 SELECT *，只取需要的列</li></ul>' +
+          '<p>就这三步，没有别的魔法。那些上来就让你分库分表的，多半没看过执行计划。</p>' +
+          '<p>以上。</p>'
+      }
+    ];
+
+    const feed = document.getElementById('feed');
+    cards.forEach(function (c, i) {
+      const wrap = document.createElement('div');
+      wrap.className = 'TopstoryItem';
+      wrap.setAttribute(
+        'data-zop',
+        JSON.stringify({ itemId: 'demo-' + (i + 1), type: c.type, title: c.title, authorName: c.author })
+      );
+
+      const item = document.createElement('div');
+      item.className = 'ContentItem AnswerItem';
+
+      const h2 = document.createElement('h2');
+      h2.className = 'ContentItem-title';
+      h2.textContent = c.title;
+
+      const meta = document.createElement('div');
+      meta.className = 'ContentItem-meta';
+      const a = document.createElement('a');
+      a.className = 'UserLink-link';
+      a.href = 'javascript:void(0)';
+      a.textContent = c.author;
+      meta.appendChild(a);
+
+      const inner = document.createElement('div');
+      inner.className = 'RichContent-inner';
+      const rich = document.createElement('span');
+      rich.className = 'RichText ztext';
+      rich.innerHTML = c.html;
+      inner.appendChild(rich);
+
+      item.appendChild(h2);
+      item.appendChild(meta);
+      item.appendChild(inner);
+      wrap.appendChild(item);
+      feed.appendChild(wrap);
+    });
+
+    const statusEl = document.getElementById('demoStatus');
+    const debugOut = document.getElementById('debugOut');
+    document.addEventListener('zab:state', function (e) {
+      const d = e.detail;
+      statusEl.innerHTML =
+        '已检测 <strong>' + d.scanned + '</strong> 条，已隐藏 <strong>' + d.hiddenCount + '</strong> 条（顶部共 ' + cards.length + ' 张卡片）';
+      if (debugOut && window.ZAB && ZAB.content && ZAB.content.debugRecords) {
+        debugOut.textContent = JSON.stringify(ZAB.content.debugRecords(), null, 2);
+      }
+    });
+  </script>
+  <script src="../src/shared/defaults.js"></script>
+  <script src="../src/detector/lexicon.js"></script>
+  <script src="../src/detector/features.js"></script>
+  <script src="../src/detector/scorer.js"></script>
+  <script src="../src/content/content.js"></script>
+</body>
+</html>

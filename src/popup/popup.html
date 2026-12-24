@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>知乎 AI 回答屏蔽</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <div class="head-text">
+      <h1>知乎 AI 回答屏蔽</h1>
+      <p class="sub" id="statusText">正在读取当前页面…</p>
+    </div>
+    <label class="switch" title="开启 / 暂停">
+      <input type="checkbox" id="enabledToggle" aria-label="开启或暂停屏蔽">
+      <span class="slider"></span>
+    </label>
+  </header>
+
+  <section class="stats" aria-live="polite">
+    <div class="stat">
+      <strong id="hiddenCount">0</strong>
+      <span>本页已隐藏</span>
+    </div>
+    <div class="stat">
+      <strong id="scannedCount">0</strong>
+      <span>本页已检测</span>
+    </div>
+  </section>
+
+  <div id="error" class="note hidden"></div>
+  <div id="empty" class="note hidden">本页暂未发现疑似 AI 内容。</div>
+  <ul id="list" class="list"></ul>
+
+  <footer class="foot">
+    <button id="exportBtn" type="button" class="btn">导出反馈数据</button>
+    <button id="settingsBtn" type="button" class="btn btn-ghost">设置</button>
+  </footer>
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

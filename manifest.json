@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "知乎 AI 回答屏蔽",
+  "short_name": "ZAB",
+  "version": "0.1.0",
+  "description": "浏览知乎时，在本地识别疑似 AI 生成的回答、想法和文章并彻底隐藏；支持一键恢复与误判反馈。",
+  "minimum_chrome_version": "102",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "icons": {
+    "16": "assets/icon16.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "action": {
+    "default_title": "知乎 AI 回答屏蔽",
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "48": "assets/icon48.png",
+      "128": "assets/icon128.png"
+    },
+    "default_popup": "src/popup/popup.html"
+  },
+  "options_ui": {
+    "page": "src/options/options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.zhihu.com/*", "https://zhuanlan.zhihu.com/*"],
+      "js": [
+        "src/shared/defaults.js",
+        "src/detector/lexicon.js",
+        "src/detector/features.js",
+        "src/detector/scorer.js",
+        "src/content/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,243 @@
+/**
+ * 规则打分器：把一组可解释的"像 AI / 像真人"证据加权求和，再映射到 0~1 的置信度。
+ *
+ * 设计原则：
+ * - 每个 delta 都对应一条人能看懂的理由，方便误判时向用户解释。
+ * - 权重是 v0.1 的初始值，需要用真实标注案例（data/）校准，不要当成真理。
+ * - 这是"基线层"。后续会加入本地小模型，这里只负责规则可覆盖的部分。
+ */
+(function (global) {
+  const ZAB = (global.ZAB = global.ZAB || {});
+  const L = ZAB.lexicon;
+  const F = ZAB.features;
+
+  const DEFAULT_THRESHOLD = 0.78;
+  const CENTER = 5.0; // raw 分数等于 CENTER 时置信度为 0.5
+  const SCALE = 1.5;
+
+  function sigmoid(x) {
+    return 1 / (1 + Math.exp(-x));
+  }
+
+  function round(n, digits) {
+    const k = Math.pow(10, digits);
+    return Math.round(n * k) / k;
+  }
+
+  /**
+   * @param {string} inputText 回答 / 想法 / 文章的纯文本
+   * @param {object} [dom] DOM 侧特征：{ boldCount, listItemCount, headingCount }
+   * @param {object} [options] 预留：{ weights }
+   * @returns {{score:number, raw:number, signals:Array<{id:string,label:string,delta:number}>, meta:object}}
+   */
+  function score(inputText, dom, options) {
+    const d = dom || {};
+    const text = F.normalizeText(inputText);
+    const len = text.length;
+
+    const sentences = F.splitSentences(text);
+    const paragraphs = F.splitParagraphs(text);
+    const sentenceCV = F.cv(sentences.map(function (s) { return s.length; }));
+    const paragraphCV = F.cv(paragraphs.map(function (p) { return p.length; }));
+
+    const meta = {
+      length: len,
+      sentenceCount: sentences.length,
+      paragraphCount: paragraphs.length,
+      sentenceCV: round(sentenceCV, 3),
+      paragraphCV: round(paragraphCV, 3)
+    };
+
+    if (len < 30) {
+      return { score: 0, raw: 0, signals: [], meta: meta };
+    }
+
+    const signals = [];
+    function add(id, label, delta) {
+      if (delta !== 0) signals.push({ id: id, label: label, delta: round(delta, 2) });
+    }
+
+    // ==================== AI 侧证据（正分） ====================
+
+    // 1. 模板化开头
+    const head = text.slice(0, 60);
+    let openHits = 0;
+    for (let i = 0; i < L.openingTemplates.length; i++) {
+      if (L.openingTemplates[i].test(head)) openHits++;
+    }
+    add('opening', '模板化开头（"随着…""在当今…""作为一名…"）', openHits >= 2 ? 2.4 : openHits === 1 ? 1.8 : 0);
+
+    // 2. 模板化结尾 / 升华
+    const tail = text.slice(Math.max(0, len - 120));
+    let closeHits = 0;
+    for (let i = 0; i < L.closingTemplates.length; i++) {
+      if (L.closingTemplates[i].test(tail)) closeHits++;
+    }
+    add('closing', '模板化结尾或升华（"希望对你有所帮助""综上"）', closeHits >= 2 ? 2.4 : closeHits === 1 ? 1.8 : 0);
+
+    // 3. AI 腔连接词
+    let connHits = 0;
+    for (let i = 0; i < L.aiConnectors.length; i++) connHits += F.countMatches(text, L.aiConnectors[i]);
+    const connDensity = len > 0 ? (connHits / len) * 100 : 0;
+    let connDelta = 0;
+    if (connHits >= 5 && connDensity >= 0.45) connDelta = 2.8;
+    else if (connHits >= 3 && connDensity >= 0.4) connDelta = 2.0;
+    else if (connHits >= 2 && connDensity >= 0.35) connDelta = 1.2;
+    else if (connDensity >= 0.7) connDelta = 1.0;
+    add('connector', 'AI 腔连接词（首先/其次/值得注意/综上…）', connDelta);
+
+    // 4. 残留 Markdown
+    let md = 0;
+    for (let i = 0; i < L.markdownPatterns.length; i++) md += F.countMatches(text, L.markdownPatterns[i]);
+    add('markdown', '残留 Markdown 标记（**加粗**、# 标题）', md >= 1 ? 2.2 : 0);
+
+    // 5. 编号 / 小标题式分段
+    let numbered = 0;
+    for (let i = 0; i < L.boldHeadingPatterns.length; i++) numbered += F.countMatches(text, L.boldHeadingPatterns[i]);
+    add('numbered', '编号 / 小标题式分段', numbered >= 3 ? 1.3 : numbered === 2 ? 0.7 : 0);
+
+    // 5.1 总分式框架句
+    let framingHits = 0;
+    for (let i = 0; i < L.aiFraming.length; i++) framingHits += F.countMatches(text, L.aiFraming[i]);
+    add('framing', '总分式框架句（"可以从以下几个方面入手"）', framingHits >= 2 ? 2.2 : framingHits === 1 ? 1.6 : 0);
+
+    // 5.2 小标题与正文交替：短行后面紧跟正文段，才算"小标题"
+    const headingLike = paragraphs.filter(function (p, i) {
+      const next = paragraphs[i + 1];
+      return p.length <= 14 && !!next && next.length >= 16;
+    }).length;
+    if (paragraphs.length >= 5 && headingLike >= 2 && headingLike / paragraphs.length >= 0.2) {
+      add('shortHeadings', '小标题与正文交替', 1.2);
+    }
+
+    // 6. 密集加粗（来自 DOM）
+    const boldCount = d.boldCount || 0;
+    if (boldCount >= 4 && paragraphs.length >= 3) add('bold', '密集加粗小标题', 1.4);
+    else if (boldCount >= 2 && paragraphs.length >= 3) add('bold', '较多加粗', 0.6);
+
+    // 7. 列表 / 标题化排版（来自 DOM）
+    const listCount = d.listItemCount || 0;
+    const headingCount = d.headingCount || 0;
+    if (listCount >= 4 || headingCount >= 2) add('structure', '列表 / 标题化排版', 1.5);
+    else if (listCount >= 2) add('structure', '带列表排版', 0.7);
+
+    // 8. 句子长度过于均匀
+    if (sentences.length >= 6) {
+      if (sentenceCV < 0.3) add('uniformSentences', '句子长度过于均匀', 1.6);
+      else if (sentenceCV < 0.42) add('uniformSentences', '句子长度较均匀', 0.8);
+    }
+
+    // 9. 段落长度过于均匀（排除短句排比 / 聊天式短段）
+    if (paragraphs.length >= 4 && F.mean(paragraphs.map(function (p) { return p.length; })) >= 32 && paragraphCV < 0.38) {
+      add('uniformParagraphs', '段落长度过于均匀', 1.0);
+    }
+
+    // 10. 排比 / 对称句式
+    let parallel = 0;
+    for (let i = 0; i < L.parallelismPatterns.length; i++) parallel += F.countMatches(text, L.parallelismPatterns[i]);
+    add('parallelism', '排比 / 对称句式（"不是…而是…"）', parallel >= 2 ? 1.2 : parallel === 1 ? 0.4 : 0);
+
+    // 11. 破折号频繁
+    const emDash = F.countMatches(text, /——/);
+    if (emDash >= 2 && len > 250) add('emDash', '破折号频繁', 0.8);
+
+    // 12. emoji 偏多
+    const emoji = (text.match(/\p{Extended_Pictographic}/gu) || []).length;
+    if (emoji >= 4) add('emoji', 'emoji 偏多', 1.2);
+    else if (emoji >= 2) add('emoji', '使用 emoji', 0.8);
+
+    // 13. 泛化的"我们"
+    const woTotal = F.countMatches(text, /我/);
+    const women = F.countMatches(text, /我们/);
+    if (women >= 4 && women / Math.max(1, woTotal) >= 0.5) {
+      add('weDensity', '"我们"式泛化表达偏多', 0.6);
+    }
+
+    // 14. 通篇没有具体数字 / 细节
+    const digits = (text.match(/\d/g) || []).length;
+    if (digits === 0 && len >= 300) add('noSpecifics', '通篇没有具体数字或细节', 0.8);
+
+    // 15. 套话 / 升华句
+    let cliche = 0;
+    for (let i = 0; i < L.clichePatterns.length; i++) cliche += F.countMatches(text, L.clichePatterns[i]);
+    add('cliche', '套话 / 升华句', cliche >= 2 ? 2.0 : cliche === 1 ? 1.0 : 0);
+
+    // ==================== 真人侧证据（负分） ====================
+
+    // 16. 口语 / 网络用语
+    let slang = 0;
+    for (let i = 0; i < L.slang.length; i++) slang += F.countMatches(text, L.slang[i]);
+    add('slang', '口语 / 网络用语', slang >= 2 ? -1.8 : slang === 1 ? -0.8 : 0);
+
+    // 17. 第一人称亲历叙事
+    let personal = 0;
+    for (let i = 0; i < L.personalExperience.length; i++) personal += F.countMatches(text, L.personalExperience[i]);
+    add('personal', '第一人称亲历叙事', personal >= 2 ? -2.0 : personal === 1 ? -1.4 : 0);
+
+    // 18. 知乎真人写作习惯
+    let zhihu = 0;
+    for (let i = 0; i < L.zhihuMarkers.length; i++) zhihu += F.countMatches(text, L.zhihuMarkers[i]);
+    add('zhihuMarkers', '知乎真人习惯（谢邀 / 利益相关 / 以上…）', zhihu >= 2 ? -2.2 : zhihu === 1 ? -1.2 : 0);
+
+    // 19. 句长起伏大
+    if (sentences.length >= 5) {
+      if (sentenceCV >= 0.85) add('sentenceVariety', '句长起伏大', -1.6);
+      else if (sentenceCV >= 0.65) add('sentenceVariety', '句长起伏较大', -1.0);
+    }
+
+    // 20. 标点随意（段落常不带句末标点 / 重复标点）
+    // 只看"正文段"：排除短行、列表项、编号小标题、加粗小标题等本来就常不带标点的行。
+    const proseParas = paragraphs.filter(function (p) {
+      if (p.length < 24) return false;
+      if (/^(?:[-*•#>]|\d+[.、．]|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十\d]+[）)])/.test(p)) return false;
+      if (/\*\*$/.test(p)) return false;
+      return true;
+    });
+    if (proseParas.length >= 2) {
+      const noEnd = proseParas.filter(function (p) {
+        return !/[。！？!?…）)】》」』.~～]$/.test(p);
+      }).length / proseParas.length;
+      if (noEnd >= 0.5) add('casualPunct', '段落常不带句末标点', -0.9);
+      else if (noEnd >= 0.34) add('casualPunct', '标点较随意', -0.5);
+    }
+    if (/[，,]{2,}|。{2,}|！{2,}|？{2,}/.test(text)) add('repeatPunct', '重复标点', -0.6);
+
+    // 21. 语气词
+    const particles = F.countMatches(text, /[吧啊呢嘛呀哦呗咯](?=[。！？!?，,、…\s]|$)/);
+    add('particles', '语气词', particles >= 2 ? -1.0 : particles === 1 ? -0.4 : 0);
+
+    // 22. 具体年份 / 金额 / 比例
+    let nums = 0;
+    for (let i = 0; i < L.specificNumberPatterns.length; i++) nums += F.countMatches(text, L.specificNumberPatterns[i]);
+    if (nums >= 3) add('specificNumbers', '具体年份 / 金额 / 比例较多', -1.0);
+    else if (nums >= 2) add('specificNumbers', '有具体年份 / 金额 / 比例', -0.5);
+
+    // 23. 篇幅过短，证据不足
+    if (len < 220) add('short', '篇幅较短，证据不足', -0.8);
+
+    // ==================== 汇总 ====================
+    let raw = 0;
+    for (let i = 0; i < signals.length; i++) raw += signals[i].delta;
+
+    signals.sort(function (a, b) {
+      const diff = Math.abs(b.delta) - Math.abs(a.delta);
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
+
+    const prob = sigmoid((raw - CENTER) / SCALE);
+
+    return {
+      score: round(prob, 3),
+      raw: round(raw, 2),
+      signals: signals,
+      meta: meta
+    };
+  }
+
+  ZAB.scorer = {
+    DEFAULT_THRESHOLD: DEFAULT_THRESHOLD,
+    CENTER: CENTER,
+    SCALE: SCALE,
+    score: score
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

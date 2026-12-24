@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon128.png" width="96" height="96" alt="知乎 AI 回答屏蔽图标：蓝色回答气泡里的 AI 被珊瑚红斜杠划掉">
+</p>
+
 # 知乎 AI 回答屏蔽（Zhihu AI Blocker）
 
 [![CI](https://github.com/Ayatme/Zhihu-AI-Blocker/actions/workflows/ci.yml/badge.svg)](https://github.com/Ayatme/Zhihu-AI-Blocker/actions/workflows/ci.yml)
@@ -31,6 +35,18 @@
 - **可调参**：启用开关、平台标注开关、判定阈值、最小正文长度
 - **数据飞轮**：本地记录反馈，导出 JSONL 提交 GitHub，用于校准规则与训练后续模型
 - **动态页面适配**：`MutationObserver` 处理无限滚动、SPA 切页、懒加载骨架；平台后来补上的标注会把原本放行的卡片升级为屏蔽
+
+## 标志
+
+![标志设计说明：封答](docs/logo-preview.png)
+
+标志把三件事收进一个 48×48 也读得清的图形里：
+
+- **白色对话气泡**：取自知乎 App 图标的「口」形气泡，代表知乎回答
+- **蓝色「AI」**：从气泡里镂空出来，代表 AI 生成内容
+- **珊瑚红斜杠**：从右上划向左下，代表屏蔽；白色描边让斜杠压过「AI」时仍然清晰
+
+配色：知乎蓝 `#0B7CFF`、纯白 `#FFFFFF`、屏蔽红 `#FF4B3E`。矢量主文件为 `assets/logo.svg`，16px 小尺寸切版为 `assets/logo-small.svg`；`assets/icon16.png`、`icon48.png`、`icon128.png` 由 `node scripts/make-icons.js` 生成（16px 使用单独加粗的切版）。
 
 ## 安装（开发者模式）
 
@@ -128,8 +144,10 @@ tests/                  node tests/run.js
 demo/mock-zhihu.html    模拟知乎页面（无扩展也可看效果）
 data/                   标注数据与反馈格式说明
 docs/screenshots/       README 演示截图
+docs/logo-preview.png   标志设计说明图
+assets/                 扩展图标（icon16/48/128.png）与标志源文件（logo.svg / logo-small.svg）
 .github/                Issue 模板、PR 模板、CI 与 Release 工作流
-scripts/make-icons.js   生成图标
+scripts/make-icons.js   生成图标（标准版 48/128 + 16px 小尺寸切版）
 scripts/pack.js         零依赖打包 Release 压缩包（输出到 dist/）
 CONTRIBUTING.md         贡献指南
 ```
@@ -141,6 +159,7 @@ CONTRIBUTING.md         贡献指南
 - 演示：浏览器直接打开 `demo/mock-zhihu.html`（8 张卡片：4 条 AI 样例 + 3 条真人样例 + 1 条带“包含 AI 辅助创作”标注的短回答）
 - 改词库 / 权重后先跑测试，再看演示页
 - 调整页面选择器：`src/content/content.js` 顶部的 `ITEM_SELECTOR`、`CONTENT_SELECTOR`、`EXCLUDE_ANCESTOR`；调整标注识别范围：`LABEL_EXCLUDE`、`LABEL_ATTRS`
+- 改标志：`assets/logo.svg` 是标准版矢量稿，`assets/logo-small.svg` 是 16px 切版；改完同步 `scripts/make-icons.js` 里的几何坐标，再运行 `node scripts/make-icons.js`
 
 ## 自动化与发布
 

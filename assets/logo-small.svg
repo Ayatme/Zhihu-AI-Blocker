@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">知乎 AI 回答屏蔽 — 小尺寸版</title>
+  <rect x="2" y="2" width="252" height="252" rx="58" fill="#0B7CFF"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M86 10 H170 A52 52 0 0 1 222 62 V146 A52 52 0 0 1 170 198 H86 A52 52 0 0 1 34 146 V62 A52 52 0 0 1 86 10 Z
+    M84 58 H104 L127 132 H107 L102 116 H86 L81 132 H62 Z
+    M94 78 L87 100 H101 Z
+    M134 58 H156 V132 H134 Z
+  "/>
+  <path d="M96 194 L90 238 L134 196 Z" fill="#FFFFFF"/>
+  <path fill="#FFFFFF" d="M188.56 66.56 L88.56 166.56 A19 19 0 0 0 115.44 193.44 L215.44 93.44 A19 19 0 0 0 188.56 66.56 Z"/>
+  <path fill="#FF4B3E" d="M192.10 70.1 L92.10 170.1 A14 14 0 0 0 111.90 189.9 L211.90 89.9 A14 14 0 0 0 192.10 70.1 Z"/>
+</svg>

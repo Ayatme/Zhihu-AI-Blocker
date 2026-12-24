@@ -1,15 +1,45 @@
 /**
- * 生成扩展图标（蓝底 + 白色禁止符号），无第三方依赖。
+ * 生成扩展图标：知乎蓝圆角底 + 白色回答气泡 + 被珊瑚红斜杠划掉的「AI」。
+ * 零第三方依赖，纯 Node 光栅化（8×8 超采样）。
  * 用法：node scripts/make-icons.js
+ *
+ * 设计说明：
+ * - 白色气泡取自知乎 App 图标里的「口」形对话气泡，代表知乎回答；
+ * - 气泡里镂空出蓝色「AI」，代表 AI 生成内容；
+ * - 珊瑚红斜杠从气泡右上方划向左下方，代表屏蔽；白色描边让斜杠压过「AI」时仍然清晰。
+ * - 16px 使用单独的小尺寸切版：底更满、字更粗、斜杠更宽，避免缩到 16px 时糊成一团。
  */
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
 const OUT_DIR = path.join(__dirname, '..', 'assets');
-const BG = [29, 111, 224]; // #1D6FE0
-const FG = [255, 255, 255];
-const SS = 4; // 超采样倍数
+const BLUE = [11, 124, 255]; // #0B7CFF 知乎蓝
+const WHITE = [255, 255, 255]; // #FFFFFF
+const CORAL = [255, 75, 62]; // #FF4B3E 屏蔽红
+const SS = 8; // 每像素 8×8 超采样
+
+// 标准版（48px / 128px）：几何坐标基于 256×256 画布，与 assets/logo.svg 一致。
+const REGULAR = {
+  tile: { x: 8, y: 8, w: 240, h: 240, r: 56 },
+  bubble: { x: 46, y: 22, w: 164, h: 170, r: 46 },
+  tail: [[102, 190], [98, 228], [134, 192]],
+  aOuter: [[86, 66], [103, 66], [123, 128], [106, 128], [102, 114], [89, 114], [85, 128], [68, 128]],
+  aHole: [[94, 84], [88, 104], [100, 104]],
+  iRect: { x: 132, y: 66, w: 18, h: 62 },
+  slash: { ax: 194, ay: 86, bx: 106, by: 174, r: 11, halo: 15 }
+};
+
+// 小尺寸切版（16px）：与 assets/logo-small.svg 一致。
+const SMALL = {
+  tile: { x: 2, y: 2, w: 252, h: 252, r: 58 },
+  bubble: { x: 34, y: 10, w: 188, h: 188, r: 52 },
+  tail: [[96, 194], [90, 238], [134, 196]],
+  aOuter: [[84, 58], [104, 58], [127, 132], [107, 132], [102, 116], [86, 116], [81, 132], [62, 132]],
+  aHole: [[94, 78], [87, 100], [101, 100]],
+  iRect: { x: 134, y: 58, w: 22, h: 74 },
+  slash: { ax: 202, ay: 80, bx: 102, by: 180, r: 14, halo: 19 }
+};
 
 function crcTable() {
   const table = new Int32Array(256);
@@ -53,62 +83,90 @@ function encodePng(width, height, rgba) {
   return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** 点 (x, y) 是否在圆角矩形内 */
-function inRoundedRect(x, y, half, radius) {
-  const dx = Math.max(Math.abs(x) - (half - radius), 0);
-  const dy = Math.max(Math.abs(y) - (half - radius), 0);
-  return dx * dx + dy * dy <= radius * radius;
+// ---------- 基础几何判定 ----------
+
+function inRoundedRect(x, y, r) {
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  const dx = Math.max(Math.abs(x - cx) - (r.w / 2 - r.r), 0);
+  const dy = Math.max(Math.abs(y - cy) - (r.h / 2 - r.r), 0);
+  return dx * dx + dy * dy <= r.r * r.r;
 }
 
-/** 返回点 (x, y) 的颜色（归一化坐标 -1..1），null 表示透明 */
-function sample(x, y) {
-  const pad = 0.94;
-  if (!inRoundedRect(x, y, pad, 0.34)) return null;
-
-  const R = 0.5;
-  const t = 0.13; // 线宽（相对半径 1 的坐标系）
-  const r = Math.sqrt(x * x + y * y);
-  const ring = r <= R + t / 2 && r >= R - t / 2;
-
-  // 禁止斜线：过圆心、方向 (1,1) 的线段，限制在半径 R 内
-  const along = (x + y) / Math.SQRT2;
-  const perp = Math.abs(x - y) / Math.SQRT2;
-  const slash = Math.abs(along) <= R && perp <= t / 2;
-
-  if (ring || slash) return FG;
-  return BG;
+function inRect(x, y, r) {
+  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
-function render(size) {
-  const W = size * SS;
+function inPolygon(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i][0], yi = pts[i][1];
+    const xj = pts[j][0], yj = pts[j][1];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function inTriangle(x, y, t) {
+  const [a, b, c] = t;
+  const s1 = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+  const s2 = (c[0] - b[0]) * (y - b[1]) - (c[1] - b[1]) * (x - b[0]);
+  const s3 = (a[0] - c[0]) * (y - c[1]) - (a[1] - c[1]) * (x - c[0]);
+  const hasNeg = s1 < 0 || s2 < 0 || s3 < 0;
+  const hasPos = s1 > 0 || s2 > 0 || s3 > 0;
+  return !(hasNeg && hasPos);
+}
+
+function distToSegment(x, y, s) {
+  const dx = s.bx - s.ax;
+  const dy = s.by - s.ay;
+  const len2 = dx * dx + dy * dy;
+  const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / len2));
+  const px = s.ax + t * dx;
+  const py = s.ay + t * dy;
+  return Math.hypot(x - px, y - py);
+}
+
+/** 返回画布坐标 (x, y) 处的颜色数组；null 表示透明。 */
+function colorAt(x, y, g) {
+  if (!inRoundedRect(x, y, g.tile)) return null;
+
+  let color = BLUE;
+  const inBubble = inRoundedRect(x, y, g.bubble) || inTriangle(x, y, g.tail);
+  if (inBubble) {
+    const inA = inPolygon(x, y, g.aOuter) && !inTriangle(x, y, g.aHole);
+    const inI = inRect(x, y, g.iRect);
+    color = inA || inI ? BLUE : WHITE;
+  }
+
+  const d = distToSegment(x, y, g.slash);
+  if (d <= g.slash.halo) color = WHITE; // 白色描边：斜杠压过蓝色 AI 时留出呼吸缝
+  if (d <= g.slash.r) color = CORAL;
+  return color;
+}
+
+function render(size, geom) {
   const out = Buffer.alloc(size * size * 4);
+  const n = SS * SS;
   for (let py = 0; py < size; py++) {
     for (let px = 0; px < size; px++) {
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let a = 0;
+      let sr = 0, sg = 0, sb = 0, cover = 0;
       for (let sy = 0; sy < SS; sy++) {
         for (let sx = 0; sx < SS; sx++) {
-          const x = ((px + (sx + 0.5) / SS) / size) * 2 - 1;
-          const y = ((py + (sy + 0.5) / SS) / size) * 2 - 1;
-          const c = sample(x, y);
+          const x = ((px + (sx + 0.5) / SS) / size) * 256;
+          const y = ((py + (sy + 0.5) / SS) / size) * 256;
+          const c = colorAt(x, y, geom);
           if (c) {
-            r += c[0];
-            g += c[1];
-            b += c[2];
-            a += 255;
+            sr += c[0]; sg += c[1]; sb += c[2]; cover++;
           }
         }
       }
-      const n = SS * SS;
       const i = (py * size + px) * 4;
-      const aFrac = a / 255 / n;
-      if (aFrac > 0) {
-        out[i] = Math.round(r / n / aFrac);
-        out[i + 1] = Math.round(g / n / aFrac);
-        out[i + 2] = Math.round(b / n / aFrac);
-        out[i + 3] = Math.round(aFrac * 255);
+      if (cover > 0) {
+        out[i] = Math.round(sr / cover);
+        out[i + 1] = Math.round(sg / cover);
+        out[i + 2] = Math.round(sb / cover);
+        out[i + 3] = Math.round((cover / n) * 255);
       }
     }
   }
@@ -117,8 +175,9 @@ function render(size) {
 
 if (!fs.existsSync(OUT_DIR)) fs.mkdirSync(OUT_DIR, { recursive: true });
 for (const size of [16, 48, 128]) {
-  const png = encodePng(size, size, render(size));
+  const geom = size === 16 ? SMALL : REGULAR;
+  const png = encodePng(size, size, render(size, geom));
   const file = path.join(OUT_DIR, `icon${size}.png`);
   fs.writeFileSync(file, png);
-  console.log('wrote', file, png.length, 'bytes');
+  console.log('wrote', file, png.length, 'bytes', size === 16 ? '(small cut)' : '');
 }

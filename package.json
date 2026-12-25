@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node tests/run.js && node tests/triage.js",
     "triage": "node scripts/triage.js",
+    "export-issue": "node scripts/export-issue.js",
     "pack": "node scripts/pack.js",
     "icons": "node scripts/make-icons.js"
   },

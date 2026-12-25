@@ -16,6 +16,9 @@ Issue 新建 / 编辑 / 重新打开（opened / edited / reopened）
 维护者：node scripts/triage.js <编号或链接>
   本地复现分数、查看信号、生成回归样例骨架
         │
+        ├─ 可选：Actions「Export Issue to data」
+        │    → data/issues/issue-<编号>.json（PR，仅样本反馈）
+        │
         ├─ 漏报 / 平台标注 → 补 ai 样例，加/调信号或标注识别
         ├─ 误判           → 补 human 样例，修规则/权重
         ├─ 页面结构       → 查 content.js 选择器
@@ -39,7 +42,7 @@ node tests/run.js && node tests/triage.js
 - **解析**：读取 `### 字段` 区块，只认模板里的白名单选项；无法识别为模板正文时按通用 Issue 处理（只加「待处理」并提示改用模板）。
 - **标签**：类型标签每次自动同步（改类型时旧的会移除）；状态标签只自动维护「待处理 / 待补充」，其余由维护者手动切换。
 - **回复**：首次运行发一条归类回复（ack）；缺必填字段时加「待补充」并发一条补充清单。回复用 HTML 注释标记去重，编辑 Issue 不会重复刷评论；补齐后不会自动删除旧评论，只自动移除「待补充」标签。
-- **不会做**：不执行 Issue 中的任何内容，不把 Issue 正文写入仓库或 `data/`，不自动关闭 Issue，不自动改规则。
+- **不会做**：不执行 Issue 中的任何内容，不把 Issue 正文自动写入仓库或 `data/`（写入 `data/issues/` 只能由维护者手动运行单独的导出工作流并合并 PR），不自动关闭 Issue，不自动改规则。
 - **安全**：自动回复只使用白名单值（类型、页面类型、涉及范围、固定文案），**不回显**正文片段、理由、链接等原文；标签与评论也不经过 shell 或 `${{ }}` 插值。
 
 ### 标签
@@ -107,7 +110,31 @@ GITHUB_TOKEN=... node scripts/triage.js 12
 
 注意：脚本只看片段。片段可能被截断、改写，或缺少页面 DOM（加粗、列表、小标题）和平台标注信息；若片段分数与 Issue 描述不一致，请打开原链接对照真实页面，不要只凭片段下结论。
 
-### 2.2 判断与修复方向
+### 2.2 导出到 data/（可选）
+
+想把这批反馈沉淀下来，供后续分析、benchmark 与模型训练时：
+
+1. 先按 2.0 核对隐私；片段 / 理由里含手机号或邮箱会被拒绝（`--force` 也不会跳过），需要先编辑 Issue 脱敏。
+2. 到仓库 **Actions → Export Issue to data → Run workflow**，填 Issue 编号或链接；只有「误判 / 漏判反馈」模板的 `漏报` / `误判` / `平台标注` 可以导出。需要跳过「隐私确认未勾选 / 片段超过 300 字」检查时勾选 `force`（超过 300 字会截断并记入 `warnings`）。
+3. 工作流运行 `scripts/export-issue.js`，把记录写到 `data/issues/issue-<编号>.json`，推到 `data/issue-<编号>` 分支并自动开 PR；因为机器人用 `GITHUB_TOKEN` 创建的 PR 不会自动触发 `pull_request` 的 CI，工作流会再 `gh workflow run ci.yml` 手动派发一次，让必需的「测试与打包」检查上报。
+4. 核对 PR 里的 JSON（片段、理由、链接、`forced`、`warnings`）后再合并；同一 Issue 再次运行会更新现有开放 PR 里的文件；如果旧分支已合并 / 关闭但仍存在，会自动换一个带时间戳的新分支。
+5. 导出文件只是原始记录，不会自动参与规则测试；修复仍按 2.4 补 `tests/fixtures.js` 回归样例。
+
+本地等价命令：
+
+```bash
+node scripts/export-issue.js 21
+node scripts/export-issue.js 21 --force
+node scripts/export-issue.js --body issue-body.md --out data/issues/issue-local.json
+```
+
+字段说明见 [data/README.md](../data/README.md)。隐私拦截与 `warnings` 的判定与 `triage.js` 一致：
+
+- 隐私确认未勾选、片段超过 300 字：默认拒绝，`--force` 可放行并记录 `forced: true`；
+- 片段或理由疑似含手机号 / 邮箱：始终拒绝（`--force` 不跳过）；
+- 非知乎链接：忽略链接、保留提醒；功能建议 / 页面结构 / 非模板 Issue：拒绝。
+
+### 2.3 判断与修复方向
 
 | 类型 | 先看什么 | 怎么改 |
 | --- | --- | --- |
@@ -123,7 +150,7 @@ GITHUB_TOKEN=... node scripts/triage.js 12
 - 难例（当前规则层确实解不了）在样例上加 `hard: true`，不计入普通通过率，留给后续模型层；
 - 修改模板字段 / 下拉选项时，同步更新 `scripts/issue-triage-core.js` 的 `SAMPLE_KINDS` / `PAGE_TYPES` / `AREAS`，`node tests/triage.js` 会检查漂移；改字段 `id` 还要同步 `src/shared/report.js` 与 `tests/run.js`。
 
-### 2.3 加样例与跑测试
+### 2.4 加样例与跑测试
 
 1. 把 `triage.js` 输出的样例骨架粘贴进 `tests/fixtures.js`，改成合成 / 改写文本（≤300 字），`id` 用有意义的说明，`note` 写清 `issue #N` 和考察点；DOM 特征未知时保留全 0，或按真实页面填写。
 2. 跑：
@@ -137,13 +164,13 @@ GITHUB_TOKEN=... node scripts/triage.js 12
 3. 看 `tests/run.js` 输出：所有普通样例应通过；留意 **AI 最低分 / 真人最高分** 的余量，不要把边界压到刚好过线；`hard` 样例只跟踪，不计通过率。
 4. 改了 JS 记得 `node --check <文件>`；CI 会对所有跟踪的 `.js` 做 `node --check`。
 
-### 2.4 提交
+### 2.5 提交
 
 - 提交信息写清范围并引用 Issue：`fix(detector): 识别第 N 个优势式分节（refs #12）`。修复在 `main` 合并 / 推送后还要等发版，所以用 `refs` 而不是 `fixes`，避免 Issue 在用户拿到新版前就被自动关闭。
 - 如果修复还没完成但已复现，先把标签从 `待处理` 换成 `已确认`，让报告人知道已受理。
 - PR 按 [CONTRIBUTING.md](../CONTRIBUTING.md)「提交 PR 的约定」；CI 必须全绿。
 
-### 2.5 发版
+### 2.6 发版
 
 1. 同步修改 `manifest.json` 与 `package.json` 的 `version`（规则 / 交互修复为 patch，例如 `0.2.3` → `0.2.4`），更新 `README.md` 顶部当前版本说明与需要时更新已知局限 / 路线图。
 2. 本地 `node tests/run.js && node tests/triage.js && node scripts/pack.js`。
@@ -157,7 +184,7 @@ GITHUB_TOKEN=... node scripts/triage.js 12
 4. `.github/workflows/release.yml` 会跑测试、打包并创建 / 更新 GitHub Release；到 Release 页面确认 `zhihu-ai-blocker-v0.2.4.zip` 资产已上传。
 5. 在 Issue 里回复（模板见下），加 `已修复`、移除 `已确认 / 待处理 / 待补充`，然后关闭 Issue（completed）。
 
-### 2.6 回复模板
+### 2.7 回复模板
 
 **已修复并发布**
 
@@ -202,9 +229,12 @@ GITHUB_TOKEN=... node scripts/triage.js 12
 | 文件 | 作用 |
 | --- | --- |
 | `.github/workflows/issue-triage.yml` | Issue 自动分诊工作流（标签 + 固定回复） |
+| `.github/workflows/issue-export.yml` | 手动触发：把单条样本 Issue 导出到 `data/issues/` 并开 PR |
 | `scripts/issue-triage-core.js` | 表单解析、标签计划、固定回复、样例骨架、Issue 引用解析 |
 | `scripts/triage.js` | 维护者命令行分诊工具（读 Issue / 本地正文，复现分数） |
-| `tests/triage.js` | 分诊逻辑与模板同步自测 |
+| `scripts/export-issue.js` | 把样本 Issue 导出为 `data/issues/issue-<编号>.json`（含隐私拦截与基线得分） |
+| `tests/triage.js` | 分诊 / 导出逻辑与模板同步自测 |
+| `data/issues/` | 由导出工作流生成的单条 Issue 记录（合并 PR 后入库） |
 | `.github/ISSUE_TEMPLATE/sample_report.yml` | 误判 / 漏判反馈表单 |
 | `.github/ISSUE_TEMPLATE/feature_request.yml` | 功能建议 / 规则讨论表单 |
 | `src/shared/report.js` | 扩展弹窗「提交漏报」拼预填链接（与模板选项同步） |

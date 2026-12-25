@@ -153,7 +153,7 @@ src/
   options/              设置页
 tests/                  node tests/run.js（规则样例与弹窗链接断言）、node tests/triage.js（分诊逻辑）
 demo/mock-zhihu.html    模拟知乎页面（无扩展也可看效果）
-data/                   标注数据与反馈格式说明
+data/                   标注数据与反馈格式说明；data/issues/ 由导出工作流生成
 docs/ISSUE_TRIAGE.md    Issue 处理流程（维护者手册：标签、复现、发版、回复模板）
 docs/screenshots/       README 演示截图
 docs/logo-preview.png   标志设计说明图
@@ -162,14 +162,16 @@ assets/                 扩展图标（icon16/48/128.png）与标志源文件（
 scripts/make-icons.js   生成图标（标准版 48/128 + 16px 小尺寸切版）
 scripts/pack.js         零依赖打包 Release 压缩包（输出到 dist/）
 scripts/triage.js       维护者分诊脚本：读取 Issue / 本地表单正文，复现得分并生成回归样例骨架
+scripts/export-issue.js 把样本 Issue 导出为 data/issues/issue-<编号>.json（隐私拦截 + 基线得分）
 scripts/issue-triage-core.js  Issue 表单解析、标签计划、固定回复（工作流与脚本共用）
 CONTRIBUTING.md         贡献指南
 ```
 
 ## 本地开发
 
-- 测试：`node tests/run.js && node tests/triage.js`（Node 18+，无需安装依赖；规则样例、漏报链接生成、分诊逻辑与模板同步）
+- 测试：`node tests/run.js && node tests/triage.js`（Node 18+，无需安装依赖；规则样例、漏报链接生成、分诊与导出逻辑、工作流模拟与模板同步）
 - 分诊一条反馈：`node scripts/triage.js <Issue 编号或链接>`，或 `node scripts/triage.js --body 表单正文.md` 离线复现；用法与后续步骤见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)
+- 导出一条反馈：`node scripts/export-issue.js <Issue 编号或链接>`（写入 `data/issues/issue-<编号>.json`），或 `node scripts/export-issue.js --body 表单正文.md --out data/issues/issue-local.json`
 - 打包：`node scripts/pack.js`，自动读取 `manifest.json` 的版本号，生成 `dist/zhihu-ai-blocker-v<version>.zip`
 - 演示：浏览器直接打开 `demo/mock-zhihu.html`（8 张卡片：4 条 AI 样例 + 3 条真人样例 + 1 条带“包含 AI 辅助创作”标注的短回答）
 - 改词库 / 权重后先跑测试，再看演示页
@@ -178,15 +180,23 @@ CONTRIBUTING.md         贡献指南
 
 ## 自动化与发布
 
-- **CI**（`.github/workflows/ci.yml`）：push 到 `main` 与所有 PR 会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js` 和 `node scripts/pack.js`，并上传压缩包构建产物
+- **CI**（`.github/workflows/ci.yml`）：push 到 `main`、所有 PR，以及手动派发（`workflow_dispatch`，供导出工作流给机器人 PR 补跑检查）会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js` 和 `node scripts/pack.js`，并上传压缩包构建产物
 - **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签后自动跑测试、构建 `zhihu-ai-blocker-v<version>.zip` 并创建或更新对应 GitHub Release
 - **Issue Triage**（`.github/workflows/issue-triage.yml`）：反馈新建 / 编辑 / 重开时自动解析模板，同步「样本 / 漏报 / 误判 / 平台标注 / 页面结构 / 功能建议」与「待处理 / 待补充」标签，并发布固定回复；不回显 Issue 原文、不执行其中内容、不自动关闭。维护流程见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)
+- **Export Issue to data**（`.github/workflows/issue-export.yml`，手动触发）：在 Actions 里填 Issue 编号或链接，把一条「误判 / 漏判反馈」导出为 `data/issues/issue-<编号>.json` 并开 PR；默认拦截隐私确认未勾选 / 超 300 字，含手机号或邮箱始终拒绝。机器人 PR 不会自动触发 CI，工作流会手动派发一次。格式见 [data/README.md](data/README.md)
+- 分支保护：`main` 要求通过 PR 合并、必需检查「测试与打包」通过，禁止 force push 与删除分支（管理员可应急绕过；服务器端仍建议先跑 `node tests/run.js && node tests/triage.js`）
 - 发版步骤：同步提升 `manifest.json` 与 `package.json` 的 `version` → 提交 → `git tag -a vX.Y.Z -m "vX.Y.Z"` → `git push origin vX.Y.Z`
 - 用户应下载 Release 里的 zip，不要直接下载 `main` 分支源码
 
 ## 反馈数据
 
-**提交漏报**：点弹窗底部「提交漏报」，扩展会拼好本仓库 `sample_report.yml` 的新建 Issue 链接并在新标签页打开，预填：
+**提交漏报**：点弹窗底部「提交漏报」，扩展会拼好本仓库 `sample_report.yml` 的新建 Issue 链接并在新标签页打开。面板会默认带入当前页面链接；当能定位到本页那条未隐藏的回答时，还会显示当前得分与将附带的正文片段：
+
+![提交漏报面板：回答链接、已定位条目的得分、补充说明与正文片段预览](docs/screenshots/missed-report.png)
+
+*提交漏报面板：自动填入回答链接并显示本地得分（截图为模拟数据）。*
+
+表单会预填：
 
 - 类型：`漏判：AI 内容没有被隐藏`、页面类型（回答详情页 / 问题页回答列表 / 专栏文章 / 想法 / 搜索页 / 个人主页 / 首页 / 其他）
 - 回答链接（默认当前页面地址，可改成某条回答的分享链接；自动去掉 `#hash`）
@@ -195,7 +205,7 @@ CONTRIBUTING.md         贡献指南
 
 提交前在 GitHub 表单里核对并勾选隐私确认（复选框不会预填）。扩展自身不发起网络请求，也不会上传内容；真正提交发生在 GitHub 页面。
 
-**提交之后**：新反馈会触发 Issue Triage 工作流，自动归类并回复处理流程；缺正文片段或判定理由会标「待补充」。维护者用 `node scripts/triage.js <编号>` 在本地复现、补回归样例并随新版本发布；完整标签说明、状态流转、修复步骤与回复模板见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)。
+**提交之后**：新反馈会触发 Issue Triage 工作流，自动归类并回复处理流程；缺正文片段或判定理由会标「待补充」。维护者用 `node scripts/triage.js <编号>` 在本地复现、补回归样例并随新版本发布；也可以在 Actions 手动运行 **Export Issue to data**，把该 Issue 脱敏导出为 `data/issues/issue-<编号>.json`（生成 PR，合并后入库，供后续分析与模型训练）。完整标签说明、状态流转、修复步骤与回复模板见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)。
 
 **导出反馈数据**：弹窗“导出反馈数据”会生成 `zab-feedback-YYYYMMDD.jsonl`，字段见 `data/README.md`：`kind`（`false_positive` | `confirmed`）、`source`（`rule` | `label`）、`url`、`title`、`author`、`score`、`snippet`（≤300 字）、`reasons`。数据仅保存在本地 `chrome.storage.local`（上限 2000 条），只有你主动提交才会公开。提交前请删掉片段中可能出现的手机号、真实姓名等个人信息。
 

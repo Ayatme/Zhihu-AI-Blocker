@@ -1,0 +1,103 @@
+name: Export Issue to data
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: '要导出的 Issue 编号或链接（仅限「误判 / 漏判反馈」模板）'
+        required: true
+        type: string
+      force:
+        description: '跳过隐私确认 / 300 字上限检查（手机号 / 邮箱仍会拦截）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+  actions: write
+
+concurrency:
+  group: export-issue
+  cancel-in-progress: false
+
+jobs:
+  export:
+    name: 导出 Issue 到 data/issues
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 导出为 JSON
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_REF: ${{ inputs.issue }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ "$FORCE" = "true" ]; then
+            node scripts/export-issue.js "$ISSUE_REF" --force
+          else
+            node scripts/export-issue.js "$ISSUE_REF"
+          fi
+
+      - name: 校验导出的 JSON
+        run: |
+          set -euo pipefail
+          node -e "const fs=require('fs');const dir='data/issues';for(const f of fs.readdirSync(dir)){if(f.endsWith('.json'))JSON.parse(fs.readFileSync(dir+'/'+f,'utf8'));}console.log('export json ok')"
+
+      - name: 提交并创建 PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_REF: ${{ inputs.issue }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- data/issues)" ]; then
+            echo "导出内容与仓库现有文件一致，无需提交。"
+            exit 0
+          fi
+          NUM=$(ISSUE_REF="$ISSUE_REF" node -e "console.log(require('./scripts/issue-triage-core.js').parseIssueRef(process.env.ISSUE_REF).number)")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          HEAD_BRANCH="data/issue-${NUM}"
+          OPEN_COUNT=$(gh pr list --head "$HEAD_BRANCH" --state open --json number --jq 'length')
+          if [ "$OPEN_COUNT" != "0" ]; then
+            # 已有同分支的开放 PR：追加提交，PR 自动更新
+            BRANCH="$HEAD_BRANCH"
+            git checkout -B "$BRANCH"
+            git add data/issues
+            git commit -m "data: 更新 Issue #${NUM} 导出（refs #${NUM}）"
+            git push --force origin "$BRANCH"
+            echo "已更新现有 PR：$BRANCH"
+          else
+            BRANCH="$HEAD_BRANCH"
+            if git ls-remote --exit-code --heads origin "$HEAD_BRANCH" >/dev/null 2>&1; then
+              # 旧分支被合并 / 关闭后仍存在：换一个新分支，避免复用已结束的 PR 分支
+              BRANCH="${HEAD_BRANCH}-$(date -u +%Y%m%d%H%M%S)"
+            fi
+            git checkout -B "$BRANCH"
+            git add data/issues
+            git commit -m "data: 导出 Issue #${NUM} 到 data/issues（refs #${NUM}）"
+            git push -u origin "$BRANCH"
+            cat > /tmp/zab-pr-body.md <<EOF
+          由 Export Issue 工作流从 Issue #${NUM} 生成，写入 data/issues/issue-${NUM}.json。
+
+          - 合并前请核对 data/issues/issue-${NUM}.json：片段与理由是否已脱敏、是否超过 300 字、链接是否指向原回答。
+          - 该文件只作为标注 / 分析数据，不影响扩展运行时；合并后可继续在 Issue #${NUM} 里按 docs/ISSUE_TRIAGE.md 复现与补样例。
+          - PR 合并后可在仓库 Actions 里选择 Export Issue to data（force 按需勾选）重新导出并更新。
+          - 机器人创建的 PR 不会自动触发 pull_request 的 CI，本工作流已通过 workflow_dispatch 手动派发一次；若检查未出现，可在 PR 的 Checks 或 Actions 页面重跑 CI。
+
+          Refs #${NUM}
+          EOF
+            gh pr create --base main --head "$BRANCH" --title "data: 导出 Issue #${NUM} 到 data/issues" --body-file /tmp/zab-pr-body.md
+            echo "已创建 PR：$BRANCH"
+          fi
+          # GITHUB_TOKEN 创建的 PR 不会自动触发 pull_request 工作流（防递归），这里手动派发一次 CI，让必需检查能上报
+          gh workflow run ci.yml --ref "$BRANCH"
+          echo "已派发 CI：$BRANCH"

@@ -51,6 +51,7 @@ node scripts/pack.js     # 生成 dist/zhihu-ai-blocker-v<version>.zip
 | `src/content/content.js` | 页面扫描、标注直屏蔽、隐藏 / 恢复 |
 | `src/shared/report.js` | 弹窗「提交漏报」：归类页面类型、定位链接里的内容 id、组装预填 GitHub Issue 的链接 |
 | `scripts/triage.js` | 维护者分诊脚本：读取 Issue / 本地正文，复现得分并生成回归样例骨架 |
+| `scripts/export-issue.js` | 把样本 Issue 导出为 `data/issues/issue-<编号>.json`（隐私拦截 + 基线得分） |
 | `scripts/issue-triage-core.js` | Issue 表单解析、标签计划、固定回复（自动分诊工作流与测试共用） |
 
 加一条规则的一般步骤：
@@ -101,7 +102,7 @@ node scripts/pack.js     # 生成 dist/zhihu-ai-blocker-v<version>.zip
 
 - 一个 PR 只做一件事，标题写清范围，例如 `feat(detector): 增加“进行+抽象名词”万能动词信号`。
 - 提交信息建议用 `feat` / `fix` / `docs` / `test` / `chore` 前缀（不强制）。
-- CI 会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js`、`node scripts/pack.js`；PR 和 push 到 `main` 都会触发，**必须全绿**。
+- CI 会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js`、`node scripts/pack.js`；PR、push 到 `main` 以及手动派发都会触发，**必须全绿**。
 - 界面文案与文档统一用简体中文；代码保持原生 JS、无第三方依赖（扩展需要离线可运行、便于商店隐私声明）。
 - 扩展运行时**不得新增任何网络请求或远程代码**；确需联网的功能只能作为默认关闭的可选项并提前在 Issue 讨论。
 - 提交即表示同意：代码按 MIT 协议、`data/` 下的数据按 CC BY-SA 4.0 共享。

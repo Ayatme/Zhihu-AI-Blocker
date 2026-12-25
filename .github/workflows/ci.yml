@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 供 Export Issue 工作流对机器人创建的 PR 分支手动派发（GITHUB_TOKEN 创建的 PR 不会自动触发 pull_request）
+  workflow_dispatch:
 
 permissions:
   contents: read

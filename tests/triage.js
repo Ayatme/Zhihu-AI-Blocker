@@ -8,7 +8,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const core = require('../scripts/issue-triage-core.js');
 const fixtures = require('./fixtures.js');
 
@@ -473,6 +473,153 @@ function removeHas(plan, name) {
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Issue 导出到 data/issues（scripts/export-issue.js）
+// ---------------------------------------------------------------------------
+
+{
+  const exporter = require('../scripts/export-issue.js');
+  const ZAB = globalThis.ZAB;
+  const NOW = new Date('2026-12-25T00:00:00.000Z');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+  const goodSnippet = '首先，这件事可以从三个方面来看。\n其次，很多人只看到了表面现象，却忽略了背后的结构性问题。\n最后，希望以上分析对你有所帮助！';
+  const issue = (over) =>
+    Object.assign(
+      {
+        number: 21,
+        title: '  [漏报] 专注力\n回答\t',
+        body: sampleBody({ snippet: goodSnippet, reason: '通篇排比。' }),
+        labels: ['样本', { name: '漏报' }, '待处理', '未知标签'],
+        html_url: 'https://github.com/Ayatme/Zhihu-AI-Blocker/issues/21',
+        state: 'open'
+      },
+      over || {}
+    );
+
+  // 正常导出
+  const okRes = exporter.buildExport(issue(), { now: NOW });
+  const r = okRes.record;
+  check('导出：完整样本可导出', okRes.ok && !!r && okRes.blocking.length === 0 && okRes.needsForce.length === 0);
+  check('导出：字段与表单同步', r && r.schema === 1 && r.source === 'github_issue' && r.issue === 21 && r.label === 'ai' && r.category === '漏报' && r.kind === core.SAMPLE_KINDS[0].value && r.page_type === '回答详情页');
+  check('导出：链接去掉 hash 并保留路径', r && r.url === 'https://www.zhihu.com/question/1/answer/2');
+  check('导出：标题清理控制字符', r && r.issue_title === '[漏报] 专注力 回答');
+  check('导出：标签只保留白名单且去重', JSON.stringify(r.labels) === JSON.stringify(['样本', '漏报', '待处理']));
+  check('导出：时间固定为 ISO', r && r.exported_at === NOW.toISOString());
+  check('导出：默认未强制且隐私已确认', r && r.forced === false && r.privacy_checked === true && r.issue_state === 'open');
+  check('导出：片段长度 / 哈希', r && r.snippet.length === r.snippet_length && r.snippet_hash === ZAB.features.hashText(r.snippet));
+  const base = ZAB.scorer.score(r.snippet, { boldCount: 0, listItemCount: 0, headingCount: 0 });
+  check('导出：基线得分与当前规则一致', r && r.baseline.score === base.score && r.baseline.raw === base.raw && r.baseline.threshold === ZAB.scorer.DEFAULT_THRESHOLD && r.baseline.extension_version === manifest.version);
+  check('导出：基线只保留信号 id/label/delta', r && r.baseline.signals.length === base.signals.length && r.baseline.signals.every((s) => Object.keys(s).join(',') === 'id,label,delta'));
+  check('导出：标题 / issue 链接齐全', r && r.issue_url === 'https://github.com/Ayatme/Zhihu-AI-Blocker/issues/21');
+
+  // 隐私确认未勾选：默认拒绝，--force 可放行
+  const noPrivacy = exporter.buildExport(issue({ body: sampleBody({ privacy: false }) }), { now: NOW });
+  check('导出：隐私未勾选默认拒绝', !noPrivacy.ok && noPrivacy.blocking.length === 0 && noPrivacy.needsForce.some((m) => m.indexOf('隐私确认未勾选') !== -1) && noPrivacy.record === null);
+  const forcePrivacy = exporter.buildExport(issue({ body: sampleBody({ privacy: false }) }), { now: NOW, force: true });
+  check('导出：隐私未勾选 --force 可导出并标记', forcePrivacy.ok && forcePrivacy.record.forced === true && forcePrivacy.record.privacy_checked === false && forcePrivacy.record.warnings.some((w) => w.indexOf('隐私确认') !== -1));
+
+  // 手机号 / 邮箱：始终拒绝
+  const phoneRes = exporter.buildExport(issue({ body: sampleBody({ snippet: goodSnippet + '\n联系我 13800138000' }) }), { now: NOW, force: true });
+  check('导出：片段含手机号始终拒绝', !phoneRes.ok && phoneRes.blocking.some((m) => m.indexOf('手机号') !== -1));
+  const emailRes = exporter.buildExport(issue({ body: sampleBody({ reason: '邮箱是 someone@example.com' }) }), { now: NOW, force: true });
+  check('导出：理由含邮箱始终拒绝', !emailRes.ok && emailRes.blocking.some((m) => m.indexOf('手机号') !== -1));
+  const badReason = exporter.buildExport(issue({ body: sampleBody({ reason: '邮箱是 Someone@Example.com' }) }), { now: NOW });
+  check('导出：邮箱大小写也能识别', !badReason.ok && badReason.blocking.length > 0);
+
+  // 片段超过 300 字：默认拒绝，--force 截断
+  const longSnippet = '首先，' + '字'.repeat(360);
+  const longRes = exporter.buildExport(issue({ body: sampleBody({ snippet: longSnippet }) }), { now: NOW });
+  check('导出：超长片段默认拒绝', !longRes.ok && longRes.needsForce.some((m) => m.indexOf('超过 300 字') !== -1));
+  const longForce = exporter.buildExport(issue({ body: sampleBody({ snippet: longSnippet }) }), { now: NOW, force: true });
+  check('导出：超长片段 --force 截断到 300 字', longForce.ok && longForce.record.snippet.length === 300 && longForce.record.snippet_length === 300 && longForce.record.warnings.some((w) => w.indexOf('截断') !== -1));
+  const longReason = exporter.buildExport(issue({ body: sampleBody({ reason: '理'.repeat(600) }) }), { now: NOW });
+  check('导出：超长理由截断到 500 字并提醒', longReason.ok && longReason.record.reason.length === 500 && longReason.record.warnings.some((w) => w.indexOf('判定理由') !== -1));
+
+  // 其他类型：不支持或有错误时拒绝
+  const noSnippet = exporter.buildExport(issue({ body: sampleBody({ snippet: '' }) }), { now: NOW });
+  check('导出：缺正文片段拒绝', !noSnippet.ok && noSnippet.blocking.some((m) => m.indexOf('缺少正文片段') !== -1));
+  const noKind = exporter.buildExport(issue({ body: sampleBody({ kind: '' }) }), { now: NOW });
+  check('导出：缺类型拒绝', !noKind.ok && noKind.blocking.some((m) => m.indexOf('类型缺失') !== -1));
+  const layoutKind = exporter.buildExport(issue({ body: sampleBody({ kind: core.SAMPLE_KINDS[3].value }) }), { now: NOW, force: true });
+  check('导出：页面结构类型不导出', !layoutKind.ok && layoutKind.blocking.some((m) => m.indexOf('不导出为样本数据') !== -1));
+  const feat = exporter.buildExport(issue({ body: featureBody() }), { now: NOW, force: true });
+  check('导出：功能建议模板拒绝', !feat.ok && feat.blocking.some((m) => m.indexOf('仅支持') !== -1));
+  const unknownTpl = exporter.buildExport(issue({ body: '随意写的 Issue\n' + INJECT }), { now: NOW });
+  check('导出：非模板正文拒绝', !unknownTpl.ok && unknownTpl.blocking.some((m) => m.indexOf('仅支持') !== -1));
+  const pr = exporter.buildExport(issue({ pull_request: {} }), { now: NOW });
+  check('导出：Pull Request 拒绝', !pr.ok && pr.blocking.some((m) => m.indexOf('Pull Request') !== -1));
+
+  // 非知乎链接：忽略链接但保留提醒；CRLF 正文同样可解析
+  const badUrl = exporter.buildExport(issue({ body: sampleBody({ url: 'https://example.com/answer/1' }) }), { now: NOW });
+  check('导出：非知乎链接忽略并保留提醒', badUrl.ok && badUrl.record.url === '' && badUrl.record.warnings.some((w) => w.indexOf('不是知乎域名') !== -1));
+  const crlf = exporter.buildExport(issue({ body: sampleBody({ snippet: goodSnippet }).replace(/\n/g, '\r\n') }), { now: NOW });
+  check('导出：CRLF 正文可导出且无多余换行', crlf.ok && crlf.record.snippet.indexOf('\r') === -1 && crlf.record.label === 'ai');
+  const fpRes = exporter.buildExport(issue({ body: sampleBody({ kind: core.SAMPLE_KINDS[1].value }) }), { now: NOW });
+  check('导出：误判标为 human', fpRes.ok && fpRes.record.label === 'human' && fpRes.record.category === '误判');
+  const platformRes = exporter.buildExport(issue({ body: sampleBody({ kind: core.SAMPLE_KINDS[2].value }) }), { now: NOW });
+  check('导出：平台标注归为 ai', platformRes.ok && platformRes.record.label === 'ai' && platformRes.record.category === '平台标注');
+}
+
+// CLI 离线导出
+{
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zab-export-'));
+  const script = path.join(ROOT, 'scripts', 'export-issue.js');
+  try {
+    const goodFile = path.join(tmpDir, 'good.md');
+    fs.writeFileSync(goodFile, sampleBody({ snippet: DEFAULT_SNIPPET, reason: '测试用理由' }), 'utf8');
+    const outFile = path.join(tmpDir, 'out', 'issue-local.json');
+    const run = spawnSync(process.execPath, [script, '--body', goodFile, '--out', outFile], { encoding: 'utf8', cwd: ROOT });
+    let data = null;
+    try {
+      data = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+    } catch (e) {
+      data = null;
+    }
+    check('导出 CLI：成功写出 JSON', run.status === 0 && !!data && data.schema === 1 && data.label === 'ai' && data.issue === null);
+    check('导出 CLI：stdout 不回显正文与理由', run.stdout.indexOf('首先，这件事') === -1 && run.stdout.indexOf('测试用理由') === -1);
+    check('导出 CLI：输出写入摘要', run.stdout.indexOf('[zab-export]') !== -1 && run.stdout.indexOf('已写入') !== -1 && run.stdout.indexOf('issue-local.json') !== -1);
+
+    const noPrivFile = path.join(tmpDir, 'noprivacy.md');
+    fs.writeFileSync(noPrivFile, sampleBody({ privacy: false }), 'utf8');
+    const noPrivOut = path.join(tmpDir, 'np.json');
+    const failRun = spawnSync(process.execPath, [script, '--body', noPrivFile, '--out', noPrivOut], { encoding: 'utf8', cwd: ROOT });
+    check('导出 CLI：隐私未勾选退出非 0 且不写文件', failRun.status !== 0 && !fs.existsSync(noPrivOut) && failRun.stderr.indexOf('隐私确认未勾选') !== -1);
+    const forceRun = spawnSync(process.execPath, [script, '--body', noPrivFile, '--out', noPrivOut, '--force'], { encoding: 'utf8', cwd: ROOT });
+    let forcedData = null;
+    try {
+      forcedData = JSON.parse(fs.readFileSync(noPrivOut, 'utf8'));
+    } catch (e) {
+      forcedData = null;
+    }
+    check('导出 CLI：--force 可导出并记录 forced', forceRun.status === 0 && !!forcedData && forcedData.forced === true);
+
+    const phoneFile = path.join(tmpDir, 'phone.md');
+    fs.writeFileSync(phoneFile, sampleBody({ snippet: '手机号 13900139000，首先其次最后。' }), 'utf8');
+    const phoneOut = path.join(tmpDir, 'phone.json');
+    const phoneRun = spawnSync(process.execPath, [script, '--body', phoneFile, '--out', phoneOut, '--force'], { encoding: 'utf8', cwd: ROOT });
+    check('导出 CLI：手机号即使 --force 也拒绝', phoneRun.status !== 0 && !fs.existsSync(phoneOut) && phoneRun.stderr.indexOf('手机号') !== -1);
+
+    const otherRepo = spawnSync(process.execPath, [script, 'https://github.com/other/repo/issues/3'], { encoding: 'utf8', cwd: ROOT });
+    check('导出 CLI：拒绝其他仓库的 Issue 链接', otherRepo.status !== 0 && otherRepo.stderr.indexOf('只支持导出本仓库') !== -1);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+// 导出工作流静态检查
+{
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'issue-export.yml'), 'utf8');
+  const ci = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const gitignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
+  check('导出工作流：workflow_dispatch 且声明 issue / force 输入', wf.indexOf('workflow_dispatch:') !== -1 && wf.indexOf('inputs.issue') !== -1 && wf.indexOf('inputs.force') !== -1);
+  check('导出工作流：最小权限', ['contents: write', 'pull-requests: write', 'issues: read', 'actions: write'].every((p) => wf.indexOf(p) !== -1));
+  check('导出工作流：调用导出脚本、开 PR 并手动派发 CI', wf.indexOf('scripts/export-issue.js') !== -1 && wf.indexOf('gh pr create') !== -1 && wf.indexOf('gh workflow run ci.yml') !== -1);
+  check('导出工作流：链接与输入经环境变量传入', wf.indexOf('"$ISSUE_REF"') !== -1 && wf.indexOf('"$FORCE"') !== -1);
+  check('导出工作流：不使用 pull_request_target', wf.indexOf('pull_request_target') === -1);
+  check('CI：允许手动派发并保留必需检查名', ci.indexOf('workflow_dispatch:') !== -1 && ci.indexOf('name: 测试与打包') !== -1);
+  check('.gitignore：不忽略 data/', !gitignore.split(/\r?\n/).some((l) => /^data\b/.test(l.trim())));
 }
 
 // ---------------------------------------------------------------------------

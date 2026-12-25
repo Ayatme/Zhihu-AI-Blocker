@@ -450,7 +450,7 @@
       reasons: rec.result.signals.slice(0, MAX_SIGNALS_IN_STATE).map(function (s) {
         return s.label;
       }),
-      detector: 'rules-v0.2'
+      detector: 'rules-v0.2.1'
     };
     try {
       chrome.storage.local.get({ zab_feedback: [] }, function (data) {

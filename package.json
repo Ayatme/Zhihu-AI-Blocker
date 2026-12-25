@@ -5,7 +5,8 @@
   "description": "Chrome 扩展：在知乎本地识别并彻底隐藏疑似 AI 生成内容",
   "license": "MIT",
   "scripts": {
-    "test": "node tests/run.js",
+    "test": "node tests/run.js && node tests/triage.js",
+    "triage": "node scripts/triage.js",
     "pack": "node scripts/pack.js",
     "icons": "node scripts/make-icons.js"
   },

@@ -11,6 +11,7 @@
 - [适配知乎页面](#适配知乎页面)
 - [提交 PR 的约定](#提交-pr-的约定)
 - [发布流程（维护者）](#发布流程维护者)
+- [Issue 处理流程（维护者）](#issue-处理流程维护者)
 - [数据与隐私](#数据与隐私)
 
 ## 先跑起来
@@ -33,6 +34,7 @@ node scripts/pack.js     # 生成 dist/zhihu-ai-blocker-v<version>.zip
 2. 没有装扩展或想手动反馈：打开扩展的 Issue 页，选择 **「误判 / 漏判反馈」** 模板，尽量附上页面类型（首页 / 回答详情 / 专栏 / 想法…）、1–3 段正文（**总长 ≤300 字，建议改写，不要整篇转载**）、你的判定和一句理由。
 3. 误判（真人被隐藏）也可以点图标 → 弹窗列表里 **「恢复显示」**，再点底部 **「导出反馈数据」**，把生成的 `zab-feedback-YYYYMMDD.jsonl` 脱敏后贴到 Issue 或提 PR 放到 `data/feedback/`。
 4. 提交前删掉手机号、真实姓名、头像、住址等个人信息。
+5. 提交后的自动分诊标签、复现、修复与发版步骤见维护者手册 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)；报告人不需要按标签操作，等待回复即可。
 
 不清楚该算 AI 还是真人的，也可以直接发出来讨论；边界样本比“典型样本”更有价值。
 
@@ -48,6 +50,8 @@ node scripts/pack.js     # 生成 dist/zhihu-ai-blocker-v<version>.zip
 | `tests/fixtures.js` | 标注样例（规则回归测试） |
 | `src/content/content.js` | 页面扫描、标注直屏蔽、隐藏 / 恢复 |
 | `src/shared/report.js` | 弹窗「提交漏报」：归类页面类型、定位链接里的内容 id、组装预填 GitHub Issue 的链接 |
+| `scripts/triage.js` | 维护者分诊脚本：读取 Issue / 本地正文，复现得分并生成回归样例骨架 |
+| `scripts/issue-triage-core.js` | Issue 表单解析、标签计划、固定回复（自动分诊工作流与测试共用） |
 
 加一条规则的一般步骤：
 
@@ -97,26 +101,36 @@ node scripts/pack.js     # 生成 dist/zhihu-ai-blocker-v<version>.zip
 
 - 一个 PR 只做一件事，标题写清范围，例如 `feat(detector): 增加“进行+抽象名词”万能动词信号`。
 - 提交信息建议用 `feat` / `fix` / `docs` / `test` / `chore` 前缀（不强制）。
-- CI 会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node scripts/pack.js`；PR 和 push 到 `main` 都会触发，**必须全绿**。
+- CI 会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js`、`node scripts/pack.js`；PR 和 push 到 `main` 都会触发，**必须全绿**。
 - 界面文案与文档统一用简体中文；代码保持原生 JS、无第三方依赖（扩展需要离线可运行、便于商店隐私声明）。
 - 扩展运行时**不得新增任何网络请求或远程代码**；确需联网的功能只能作为默认关闭的可选项并提前在 Issue 讨论。
 - 提交即表示同意：代码按 MIT 协议、`data/` 下的数据按 CC BY-SA 4.0 共享。
 
 ## 发布流程（维护者）
 
-1. 同步修改 `manifest.json` 与 `package.json` 的 `version`，并更新 `README.md` 的“当前版本”说明。
-2. 本地 `node tests/run.js && node scripts/pack.js`。
-3. 提交后打 tag 并推送：
+1. 确认要发布的修复已补回归样例并本地通过测试；如果来自反馈 Issue，在提交信息里用 `Refs #N` 引用，发版后再关闭。
+2. 同步修改 `manifest.json` 与 `package.json` 的 `version`，并更新 `README.md` 的“当前版本”说明。
+3. 本地 `node tests/run.js && node tests/triage.js && node scripts/pack.js`。
+4. 提交后打 tag 并推送：
 
    ```bash
    git tag -a v0.3.0 -m "v0.3.0"
    git push origin v0.3.0
    ```
 
-4. `.github/workflows/release.yml` 会自动跑测试、构建 `dist/zhihu-ai-blocker-v<version>.zip` 并创建 / 更新对应 GitHub Release（资产名必须与 tag 一致：tag 为 `vX.Y.Z`，`manifest.json` 的 version 为 `X.Y.Z`）。
-5. 也可以手动触发或补传：`node scripts/pack.js` 后在 Release 页面编辑并上传 `dist/` 下的 zip。
+5. `.github/workflows/release.yml` 会自动跑测试、构建 `dist/zhihu-ai-blocker-v<version>.zip` 并创建 / 更新对应 GitHub Release（资产名必须与 tag 一致：tag 为 `vX.Y.Z`，`manifest.json` 的 version 为 `X.Y.Z`）。
+6. 也可以手动触发或补传：`node scripts/pack.js` 后在 Release 页面编辑并上传 `dist/` 下的 zip。
 
 `main` 上的代码始终是可运行的最新开发版；**用户应下载 Release 里的 zip**，不要直接下载 `main` 分支。
+
+## Issue 处理流程（维护者）
+
+完整手册见 **[docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)**。要点：
+
+- 新反馈会由 `.github/workflows/issue-triage.yml` 自动解析模板，打上「样本 / 漏报 / 误判 / 平台标注 / 页面结构 / 功能建议」与「待处理 / 待补充」标签并回复；补齐字段后「待补充」自动去掉。
+- 维护者用 `node scripts/triage.js <Issue 编号或链接>` 在本地复现得分与信号（离线可 `--body 表单正文.md`），按输出骨架补 `tests/fixtures.js` 样例、修规则并跑测试。
+- 状态标签「已确认 / 已修复 / 暂不处理」由维护者手动维护；发版后在 Issue 回复下载与更新方式，再加「已修复」并关闭。
+- 改了 Issue 模板的字段或下拉选项，要同步 `scripts/issue-triage-core.js` 的常量，`node tests/triage.js` 会检查漂移。
 
 ## 数据与隐私
 
@@ -125,6 +139,7 @@ node scripts/pack.js     # 生成 dist/zhihu-ai-blocker-v<version>.zip
 - 扩展本身不发起网络请求、不做遥测；反馈数据只保存在本地 `chrome.storage.local`，只有你主动导出并提交才会公开。
 - 「提交漏报」只会在你点击后打开 GitHub 的新建 Issue 页面（预填信息在 URL 查询参数里），是否提交由你在 GitHub 上确认。
 - 请勿在 Issue 里粘贴未脱敏的反馈 JSONL 或截图。
+- Issue 正文是不可信数据：自动分诊只做解析与白名单回复，不回显原文、不执行其中任何内容；维护者处理时也不要运行 Issue 里给出的命令或链接。
 
 ## License
 

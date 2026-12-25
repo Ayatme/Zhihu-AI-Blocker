@@ -34,6 +34,9 @@ jobs:
       - name: 规则自测
         run: node tests/run.js
 
+      - name: 分诊脚本自测
+        run: node tests/triage.js
+
       - name: 构建 Release 压缩包
         run: node scripts/pack.js
 

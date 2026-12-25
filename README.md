@@ -11,6 +11,8 @@
 浏览知乎时，在本地判断回答 / 想法 / 文章是否疑似 AI 生成；对平台已标注“包含 AI 辅助创作”的内容直接屏蔽，对其余内容按规则打分，命中后把整张卡片**彻底从页面中隐藏**（不留占位条）。误判可一键恢复，漏报可一键把回答链接提交到本仓库 Issue，也能把脱敏反馈导出，用于改进规则与模型。
 
 > 当前版本 v0.2.3：规则与 v0.2.2 相同（合并助手式收尾 / 精修经历体复合信号，并补齐“一行一段的短句爆款体”识别），新增弹窗 **「提交漏报」**：遇到没被隐藏的 AI 回答，一键把回答链接、页面类型、版本信息和本地得分预填进仓库的 GitHub Issue 表单。权重仍为手工先验，准确率以标注集为准。
+>
+> 仓库侧配套（不改变扩展行为，无需重新发版）：Issue 自动分诊工作流、维护者分诊脚本 `scripts/triage.js` 与 [Issue 处理手册](docs/ISSUE_TRIAGE.md)。
 
 ## 效果演示
 
@@ -149,21 +151,25 @@ src/
   content/content.js    扫描、标注直屏蔽、隐藏、恢复、反馈、消息通道
   popup/                弹窗：隐藏列表 / 恢复 / 导出 / 提交漏报
   options/              设置页
-tests/                  node tests/run.js
+tests/                  node tests/run.js（规则样例与弹窗链接断言）、node tests/triage.js（分诊逻辑）
 demo/mock-zhihu.html    模拟知乎页面（无扩展也可看效果）
 data/                   标注数据与反馈格式说明
+docs/ISSUE_TRIAGE.md    Issue 处理流程（维护者手册：标签、复现、发版、回复模板）
 docs/screenshots/       README 演示截图
 docs/logo-preview.png   标志设计说明图
 assets/                 扩展图标（icon16/48/128.png）与标志源文件（logo.svg / logo-small.svg）
-.github/                Issue 模板、PR 模板、CI 与 Release 工作流
+.github/                Issue 模板、PR 模板、Issue 自动分诊、CI 与 Release 工作流
 scripts/make-icons.js   生成图标（标准版 48/128 + 16px 小尺寸切版）
 scripts/pack.js         零依赖打包 Release 压缩包（输出到 dist/）
+scripts/triage.js       维护者分诊脚本：读取 Issue / 本地表单正文，复现得分并生成回归样例骨架
+scripts/issue-triage-core.js  Issue 表单解析、标签计划、固定回复（工作流与脚本共用）
 CONTRIBUTING.md         贡献指南
 ```
 
 ## 本地开发
 
-- 测试：`node tests/run.js`（Node 18+，无需安装依赖；含规则样例与漏报链接生成断言）
+- 测试：`node tests/run.js && node tests/triage.js`（Node 18+，无需安装依赖；规则样例、漏报链接生成、分诊逻辑与模板同步）
+- 分诊一条反馈：`node scripts/triage.js <Issue 编号或链接>`，或 `node scripts/triage.js --body 表单正文.md` 离线复现；用法与后续步骤见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)
 - 打包：`node scripts/pack.js`，自动读取 `manifest.json` 的版本号，生成 `dist/zhihu-ai-blocker-v<version>.zip`
 - 演示：浏览器直接打开 `demo/mock-zhihu.html`（8 张卡片：4 条 AI 样例 + 3 条真人样例 + 1 条带“包含 AI 辅助创作”标注的短回答）
 - 改词库 / 权重后先跑测试，再看演示页
@@ -172,8 +178,9 @@ CONTRIBUTING.md         贡献指南
 
 ## 自动化与发布
 
-- **CI**（`.github/workflows/ci.yml`）：push 到 `main` 与所有 PR 会跑 JS 语法检查、JSON 校验、`node tests/run.js` 和 `node scripts/pack.js`，并上传压缩包构建产物
+- **CI**（`.github/workflows/ci.yml`）：push 到 `main` 与所有 PR 会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js` 和 `node scripts/pack.js`，并上传压缩包构建产物
 - **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签后自动跑测试、构建 `zhihu-ai-blocker-v<version>.zip` 并创建或更新对应 GitHub Release
+- **Issue Triage**（`.github/workflows/issue-triage.yml`）：反馈新建 / 编辑 / 重开时自动解析模板，同步「样本 / 漏报 / 误判 / 平台标注 / 页面结构 / 功能建议」与「待处理 / 待补充」标签，并发布固定回复；不回显 Issue 原文、不执行其中内容、不自动关闭。维护流程见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)
 - 发版步骤：同步提升 `manifest.json` 与 `package.json` 的 `version` → 提交 → `git tag -a vX.Y.Z -m "vX.Y.Z"` → `git push origin vX.Y.Z`
 - 用户应下载 Release 里的 zip，不要直接下载 `main` 分支源码
 
@@ -187,6 +194,8 @@ CONTRIBUTING.md         贡献指南
 - 本地检测信息：当前得分与阈值；链接能定位到本页那条回答时，附带它的正文片段（≤300 字，取自扩展本地读取的正文）
 
 提交前在 GitHub 表单里核对并勾选隐私确认（复选框不会预填）。扩展自身不发起网络请求，也不会上传内容；真正提交发生在 GitHub 页面。
+
+**提交之后**：新反馈会触发 Issue Triage 工作流，自动归类并回复处理流程；缺正文片段或判定理由会标「待补充」。维护者用 `node scripts/triage.js <编号>` 在本地复现、补回归样例并随新版本发布；完整标签说明、状态流转、修复步骤与回复模板见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)。
 
 **导出反馈数据**：弹窗“导出反馈数据”会生成 `zab-feedback-YYYYMMDD.jsonl`，字段见 `data/README.md`：`kind`（`false_positive` | `confirmed`）、`source`（`rule` | `label`）、`url`、`title`、`author`、`score`、`snippet`（≤300 字）、`reasons`。数据仅保存在本地 `chrome.storage.local`（上限 2000 条），只有你主动提交才会公开。提交前请删掉片段中可能出现的手机号、真实姓名等个人信息。
 
@@ -204,6 +213,7 @@ CONTRIBUTING.md         贡献指南
 
 - ~~v0.2：平台标注直屏蔽 + 按首批案例校准词库与权重~~（已完成）
 - ~~v0.2.3：弹窗「提交漏报」入口，预填 GitHub Issue~~（已完成）
+- ~~仓库侧 Issue 处理流程：自动分诊标签 / 回复、`scripts/triage.js`、`docs/ISSUE_TRIAGE.md`~~（已完成）
 - **v0.3**：用 `data/` 标注集（含“精修经历体”等难例）训练中文小模型（char n-gram LR → 轻量 transformer），导出 ONNX / 权重 JSON 在扩展内本地推理，与规则融合；建立 precision / recall benchmark 与 GitHub Actions 回归
 - **v0.4**：可选的用户自备 Key LLM 复核（仅对模糊区间，默认关闭）
 - 持续：真实知乎 DOM 选择器与标注节点实测、误判 / 漏报样本回流、Edge 打包

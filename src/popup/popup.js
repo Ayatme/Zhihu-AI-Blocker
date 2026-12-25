@@ -1,6 +1,8 @@
 (function () {
   'use strict';
 
+  const R = typeof ZAB !== 'undefined' && ZAB.report ? ZAB.report : null;
+
   const els = {
     statusText: document.getElementById('statusText'),
     enabledToggle: document.getElementById('enabledToggle'),
@@ -9,14 +11,27 @@
     error: document.getElementById('error'),
     empty: document.getElementById('empty'),
     list: document.getElementById('list'),
+    missedBtn: document.getElementById('missedBtn'),
     exportBtn: document.getElementById('exportBtn'),
     settingsBtn: document.getElementById('settingsBtn'),
-    toast: document.getElementById('toast')
+    toast: document.getElementById('toast'),
+    // 提交漏报面板
+    reportPanel: document.getElementById('reportPanel'),
+    reportClose: document.getElementById('reportClose'),
+    missedForm: document.getElementById('missedForm'),
+    missedUrl: document.getElementById('missedUrl'),
+    missedNote: document.getElementById('missedNote'),
+    missedTarget: document.getElementById('missedTarget'),
+    missedSnippetWrap: document.getElementById('missedSnippetWrap'),
+    missedSnippet: document.getElementById('missedSnippet'),
+    missedError: document.getElementById('missedError'),
+    missedCancel: document.getElementById('missedCancel')
   };
 
   let activeTabId = null;
   let state = null;
   let toastTimer = null;
+  let reportOpen = false;
   const confirmed = new Set();
 
   function toast(text) {
@@ -119,7 +134,9 @@
   function renderState(s) {
     state = s;
     els.error.classList.add('hidden');
+    els.enabledToggle.disabled = false;
     els.enabledToggle.checked = !!s.enabled;
+    els.missedBtn.disabled = !R;
     els.statusText.textContent = !s.enabled
       ? '已暂停 · 不隐藏任何内容'
       : '已开启 · 阈值 ' +
@@ -142,6 +159,8 @@
     els.scannedCount.textContent = '0';
     els.enabledToggle.checked = false;
     els.enabledToggle.disabled = true;
+    els.missedBtn.disabled = true;
+    closeReport();
   }
 
   function act(type, id) {
@@ -204,6 +223,141 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // 提交漏报：打开本仓库 GitHub Issue 表单并预填当前回答链接
+  // ---------------------------------------------------------------------------
+
+  function reportError(text) {
+    els.missedError.textContent = text;
+    els.missedError.classList.toggle('hidden', !text);
+  }
+
+  function pct(score) {
+    const n = Number(score) * 100;
+    if (!isFinite(n)) return '—';
+    return Math.round(n * 10) / 10 + '%';
+  }
+
+  function inputUrl() {
+    return R ? R.normalizeUrl(els.missedUrl.value) : '';
+  }
+
+  /** 只有输入链接指向的那条内容，才附带它的检测结果与正文片段 */
+  function candidateFor(url) {
+    const t = state && state.target;
+    if (!t || !url || !R) return null;
+    return R.targetIdFromUrl(url) === t.id ? t : null;
+  }
+
+  function refreshTarget() {
+    if (!R) return;
+    const url = inputUrl();
+    const target = candidateFor(url);
+    els.missedSnippetWrap.classList.add('hidden');
+    els.missedSnippet.textContent = '';
+    els.missedTarget.classList.remove('warn');
+
+    if (!url) {
+      els.missedTarget.textContent = '默认填入当前页面链接，也可以粘贴某条回答的分享链接。';
+      return;
+    }
+    if (!R.isZhihuUrl(url)) {
+      els.missedTarget.textContent = '仅支持知乎链接（zhihu.com）。';
+      els.missedTarget.classList.add('warn');
+      return;
+    }
+    const type = R.pageTypeFromUrl(url);
+    if (target && !target.hidden) {
+      const threshold = state ? Math.round(state.threshold * 100) : 78;
+      els.missedTarget.textContent =
+        '已定位《' + target.title + '》 · 当前得分 ' + pct(target.score) + '（阈值 ' + threshold + '%）';
+      if (target.snippet) {
+        els.missedSnippet.textContent = target.snippet;
+        els.missedSnippetWrap.classList.remove('hidden');
+      }
+      return;
+    }
+    if (target && target.hidden) {
+      els.missedTarget.textContent =
+        '这条回答已被隐藏（得分 ' + pct(target.score) + '）；如果是误判，请关闭本面板后在列表里点“恢复显示”。';
+      return;
+    }
+    if (type === R.PAGE_TYPES.answer || type === R.PAGE_TYPES.article || type === R.PAGE_TYPES.pin) {
+      els.missedTarget.textContent =
+        '页面中还没有这条内容的检测记录（可能未刷新或卡片没扫到）；仍可提交链接，正文片段请在 GitHub 表单里补充。';
+    } else {
+      els.missedTarget.textContent =
+        '这是' + type + '链接，只提交页面地址；要反馈某条回答，请粘贴它的分享链接。';
+    }
+  }
+
+  function openReport() {
+    if (!R || !state) return;
+    reportOpen = true;
+    els.reportPanel.classList.remove('hidden');
+    els.missedUrl.value = state.url || '';
+    els.missedNote.value = '';
+    reportError('');
+    refreshTarget();
+    setTimeout(function () {
+      els.missedNote.focus();
+    }, 0);
+  }
+
+  function closeReport() {
+    if (!reportOpen) return;
+    reportOpen = false;
+    els.reportPanel.classList.add('hidden');
+    reportError('');
+  }
+
+  function submitMissed(ev) {
+    if (ev) ev.preventDefault();
+    if (!R) return;
+    const url = inputUrl();
+    if (!url) {
+      reportError('请填写回答链接');
+      els.missedUrl.focus();
+      return;
+    }
+    if (!R.isZhihuUrl(url)) {
+      reportError('仅支持知乎链接（https://www.zhihu.com/… 或 https://zhuanlan.zhihu.com/…）');
+      els.missedUrl.focus();
+      return;
+    }
+    const target = candidateFor(url);
+    const usable = target && !target.hidden ? target : null;
+    const version =
+      (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '';
+    let href;
+    try {
+      href = R.buildMissedIssueUrl({
+        url: url,
+        title: (state && state.title) || '',
+        env: R.describeEnv(navigator.userAgent, version),
+        note: els.missedNote.value,
+        snippet: usable ? usable.snippet : '',
+        score: usable ? usable.score : undefined,
+        threshold: usable && state ? state.threshold : undefined
+      });
+    } catch (e) {
+      reportError('生成提交链接失败，请重试');
+      return;
+    }
+    reportError('');
+    try {
+      chrome.tabs.create({ url: href }, function () {
+        if (chrome.runtime.lastError) {
+          reportError('无法打开新标签页：' + chrome.runtime.lastError.message);
+          return;
+        }
+        window.close();
+      });
+    } catch (e) {
+      reportError('无法打开新标签页，请重试');
+    }
+  }
+
   els.enabledToggle.addEventListener('change', function () {
     chrome.storage.sync.set({ enabled: els.enabledToggle.checked }, function () {
       setTimeout(refreshState, 320);
@@ -216,8 +370,21 @@
     chrome.runtime.openOptionsPage();
   });
 
+  els.missedBtn.addEventListener('click', openReport);
+  els.reportClose.addEventListener('click', closeReport);
+  els.missedCancel.addEventListener('click', closeReport);
+  els.missedForm.addEventListener('submit', submitMissed);
+  els.missedUrl.addEventListener('input', function () {
+    reportError('');
+    refreshTarget();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && reportOpen) closeReport();
+  });
+
   function init() {
     loadFeedbackCount();
+    els.missedBtn.disabled = true;
     queryActiveTab().then(function (tab) {
       if (!tab) {
         renderUnavailable();

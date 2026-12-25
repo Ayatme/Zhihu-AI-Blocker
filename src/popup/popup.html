@@ -34,11 +34,48 @@
   <ul id="list" class="list"></ul>
 
   <footer class="foot">
+    <button id="missedBtn" type="button" class="btn btn-primary" title="有 AI 回答没被隐藏？把这条回答的链接提交给仓库">提交漏报</button>
     <button id="exportBtn" type="button" class="btn">导出反馈数据</button>
     <button id="settingsBtn" type="button" class="btn btn-ghost">设置</button>
   </footer>
+
+  <section id="reportPanel" class="report-panel hidden" aria-label="提交漏报">
+    <header class="report-head">
+      <div>
+        <h2>提交漏报</h2>
+        <p>把漏掉的回答链接发给仓库，用来补规则和样本</p>
+      </div>
+      <button id="reportClose" type="button" class="icon-btn" aria-label="关闭提交漏报">×</button>
+    </header>
+
+    <form id="missedForm" class="report-form" novalidate>
+      <label class="field-label" for="missedUrl">回答链接</label>
+      <input class="field-input" id="missedUrl" name="url" type="url" autocomplete="off" spellcheck="false"
+        placeholder="https://www.zhihu.com/question/…/answer/…">
+      <p class="field-tip" id="missedTarget"></p>
+
+      <label class="field-label" for="missedNote">补充说明（可选）</label>
+      <textarea class="field-input" id="missedNote" name="note" rows="2" maxlength="500"
+        placeholder="例如：明显是 AI 写的，通篇排比、没有个人经历"></textarea>
+
+      <div class="report-preview hidden" id="missedSnippetWrap">
+        <span>将附带本回答正文片段（前 300 字）</span>
+        <p id="missedSnippet"></p>
+      </div>
+
+      <p class="field-error hidden" id="missedError" role="alert"></p>
+
+      <div class="report-actions">
+        <button id="missedSubmit" type="submit" class="btn btn-primary">打开 GitHub 提交</button>
+        <button id="missedCancel" type="button" class="btn btn-ghost">取消</button>
+      </div>
+      <p class="report-hint">会在新标签页打开本仓库的 Issue 表单，链接、页面类型、版本信息和理由已预填；需登录 GitHub 并手动确认提交，提交后公开可见。扩展本身不上传任何内容。</p>
+    </form>
+  </section>
+
   <div id="toast" class="toast hidden" role="status"></div>
 
+  <script src="../shared/report.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -370,6 +370,40 @@
   // 对外状态 / 角标
   // ---------------------------------------------------------------------------
 
+  function pageTitle() {
+    const qh = document.querySelector('.QuestionHeader-title');
+    const raw = (qh && (qh.innerText || qh.textContent)) || document.title || '';
+    return String(raw)
+      .replace(/\s+/g, ' ')
+      .replace(/\s*[-–—|]\s*知乎\s*$/, '')
+      .trim()
+      .slice(0, 80);
+  }
+
+  /**
+   * 当前地址指向的那条内容（/answer/<id>、/p/<id>、/pin/<id> 或 ?answer=<id>）的检测记录。
+   * 弹窗「提交漏报」用它带出标题、得分与正文片段；不在详情页或没扫到该卡片时返回 null。
+   */
+  function targetForUrl() {
+    const report = ZAB.report;
+    if (!report || typeof report.targetIdFromUrl !== 'function') return null;
+    const id = report.targetIdFromUrl(location.href);
+    if (!id) return null;
+    const rec = records.get(id);
+    if (!rec) return null;
+    return {
+      id: rec.id,
+      type: rec.info.type,
+      title: rec.info.title,
+      author: rec.info.author,
+      hidden: !!rec.hidden,
+      score: rec.result.score,
+      raw: rec.result.raw,
+      length: (rec.text || '').length,
+      snippet: (rec.text || '').slice(0, 300)
+    };
+  }
+
   function publicState() {
     const hidden = [];
     for (const rec of records.values()) {
@@ -395,6 +429,8 @@
     });
     return {
       url: location.href,
+      title: pageTitle(),
+      target: targetForUrl(),
       hidden: hidden,
       hiddenCount: hidden.length,
       labeledCount: hidden.filter(function (h) { return h.source === 'label'; }).length,

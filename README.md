@@ -8,11 +8,11 @@
 [![Latest Release](https://img.shields.io/github/v/release/Ayatme/Zhihu-AI-Blocker)](https://github.com/Ayatme/Zhihu-AI-Blocker/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-浏览知乎时，在本地判断回答 / 想法 / 文章是否疑似 AI 生成；对平台已标注“包含 AI 辅助创作”的内容直接屏蔽，对其余内容按规则打分，命中后把整张卡片**彻底从页面中隐藏**（不留占位条）。误判可一键恢复，漏报可一键把回答链接提交到本仓库 Issue，也能把脱敏反馈导出，用于改进规则与模型。
+浏览知乎时，在本地判断回答 / 想法 / 文章是否疑似 AI 生成；对平台已标注“包含 AI 辅助创作”的内容直接屏蔽，对其余内容按规则打分，命中后把整张卡片**彻底从页面中隐藏**（不留占位条）。误判可一键恢复，漏报可一键把回答链接提交到本仓库 Issue，也能把脱敏反馈导出，用于改进规则与模型。支持 **Chrome 121+** 与 **Firefox 桌面版 140+**。
 
-> 当前版本 v0.2.3：规则与 v0.2.2 相同（合并助手式收尾 / 精修经历体复合信号，并补齐“一行一段的短句爆款体”识别），新增弹窗 **「提交漏报」**：遇到没被隐藏的 AI 回答，一键把回答链接、页面类型、版本信息和本地得分预填进仓库的 GitHub Issue 表单。权重仍为手工先验，准确率以标注集为准。
+> 当前版本 v0.2.4：同一份代码与压缩包新增 **Firefox 140+ 桌面版兼容**（Firefox 用 `background.scripts` 事件页；`gecko.id` 支撑 `storage.sync`；权限仍只有 `storage`）。检测规则与 v0.2.2 相同（合并助手式收尾 / 精修经历体复合信号，并补齐“一行一段的短句爆款体”识别）；弹窗 **「提交漏报」** 不变。权重仍为手工先验，准确率以标注集为准。
 >
-> 仓库侧配套（不改变扩展行为，无需重新发版）：Issue 自动分诊工作流、维护者分诊脚本 `scripts/triage.js` 与 [Issue 处理手册](docs/ISSUE_TRIAGE.md)。
+> Firefox 安装、`about:debugging` 验证清单与 AMO 上架步骤见 [docs/FIREFOX.md](docs/FIREFOX.md)；仓库侧配套（不改变扩展行为）：Issue 自动分诊工作流、维护者分诊脚本 `scripts/triage.js` 与 [Issue 处理手册](docs/ISSUE_TRIAGE.md)。
 
 ## 效果演示
 
@@ -32,6 +32,7 @@
 - **彻底隐藏**：命中的卡片整张 `display: none`，页面无占位条、无闪烁提示
 - **三类内容**：回答（问题页 / 首页 / 搜索 / 个人主页）、想法、专栏文章
 - **本地运行**：零网络请求，不向任何服务器发送内容
+- **双浏览器**：Chrome 121+ 与 Firefox 桌面版 140+ 共用同一份代码和压缩包（Chrome 走 Service Worker，Firefox 走事件页）
 - **可解释**：每条判定给出命中的信号与权重，弹窗内可见
 - **误判兜底**：图标角标显示本页隐藏数量，点开即可“恢复显示 / 确认是 AI”；平台标注的条目单独标识，可“仍要显示”
 - **漏报入口**：弹窗底部「提交漏报」把当前回答的链接、页面类型、版本信息，以及（能定位到该回答时的）本地得分和正文片段 ≤300 字预填进 GitHub Issue 表单，由你确认后提交
@@ -51,21 +52,32 @@
 
 配色：知乎蓝 `#0B7CFF`、纯白 `#FFFFFF`、屏蔽红 `#FF4B3E`。矢量主文件为 `assets/logo.svg`，16px 小尺寸切版为 `assets/logo-small.svg`；`assets/icon16.png`、`icon48.png`、`icon128.png` 由 `node scripts/make-icons.js` 生成（16px 使用单独加粗的切版）。
 
-## 安装（开发者模式）
+## 安装
 
-**方式 A：下载 Release 压缩包（推荐）**
+浏览器要求：**Chrome 121+** 或 **Firefox 桌面版 140+**，同一份 `dist/zhihu-ai-blocker-v<version>.zip` 两边通用。
+
+**Chrome：下载 Release 压缩包（推荐）**
 
 1. 到 [Releases](https://github.com/Ayatme/Zhihu-AI-Blocker/releases) 下载最新的 `zhihu-ai-blocker-vX.Y.Z.zip`，解压到任意文件夹
 2. Chrome 打开 `chrome://extensions`，打开右上角“开发者模式”
 3. 点“加载已解压的扩展程序”，选择解压后的文件夹（含 `manifest.json` 的那一层）
 4. 打开知乎，扩展图标出现红色数字即表示本页隐藏了 N 条
 
-**方式 B：克隆仓库加载**
+**Chrome：克隆仓库加载**
 
 1. `git clone https://github.com/Ayatme/Zhihu-AI-Blocker.git`
 2. Chrome 打开 `chrome://extensions`，打开右上角“开发者模式”
 3. 点“加载已解压的扩展程序”，选择仓库根目录（含 `manifest.json` 的那一层）
 4. 打开知乎，扩展图标出现红色数字即表示本页隐藏了 N 条
+
+**Firefox（140+ 桌面版）**
+
+1. 地址栏打开 `about:debugging#/runtime/this-firefox`
+2. 点 **「临时载入附加组件…」**，选择解压后文件夹或仓库根目录里的 `manifest.json`
+3. 工具栏出现扩展图标后打开知乎，图标出现红色数字即表示本页隐藏了 N 条
+4. 临时载入的扩展在 Firefox 重启后会消失，需要重新载入；长期使用需经 Mozilla 签名（AMO 上架或 unlisted 自签名）
+
+完整安装方式、`about:debugging` 逐步验证清单与 AMO 上架说明见 **[docs/FIREFOX.md](docs/FIREFOX.md)**。
 
 不想装扩展也可以先看 `demo/mock-zhihu.html` 的效果。不需要构建步骤，没有 npm 依赖。
 
@@ -142,7 +154,7 @@ AI 侧证据（正分）：
 ```
 manifest.json
 src/
-  background.js         Service Worker：图标角标
+  background.js         后台：Chrome Service Worker / Firefox 事件页（图标角标）
   shared/defaults.js    默认设置
   shared/report.js      漏报提交：定位链接里的内容 id、归类页面类型、组装预填 GitHub Issue 的链接（纯函数）
   detector/lexicon.js   词库与模式表（社区贡献主入口）
@@ -154,6 +166,7 @@ src/
 tests/                  node tests/run.js（规则样例与弹窗链接断言）、node tests/triage.js（分诊逻辑）
 demo/mock-zhihu.html    模拟知乎页面（无扩展也可看效果）
 data/                   标注数据与反馈格式说明；data/issues/ 由导出工作流生成
+docs/FIREFOX.md         Firefox 安装、about:debugging 验证清单与 AMO 上架说明
 docs/ISSUE_TRIAGE.md    Issue 处理流程（维护者手册：标签、复现、发版、回复模板）
 docs/screenshots/       README 演示截图
 docs/logo-preview.png   标志设计说明图
@@ -169,10 +182,11 @@ CONTRIBUTING.md         贡献指南
 
 ## 本地开发
 
-- 测试：`node tests/run.js && node tests/triage.js`（Node 18+，无需安装依赖；规则样例、漏报链接生成、分诊与导出逻辑、工作流模拟与模板同步）
+- 测试：`node tests/run.js && node tests/triage.js`（Node 18+，无需安装依赖；规则样例、漏报链接生成、跨浏览器 manifest、后台角标兼容、分诊与导出逻辑、工作流模拟与模板同步）
 - 分诊一条反馈：`node scripts/triage.js <Issue 编号或链接>`，或 `node scripts/triage.js --body 表单正文.md` 离线复现；用法与后续步骤见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)
 - 导出一条反馈：`node scripts/export-issue.js <Issue 编号或链接>`（写入 `data/issues/issue-<编号>.json`），或 `node scripts/export-issue.js --body 表单正文.md --out data/issues/issue-local.json`
-- 打包：`node scripts/pack.js`，自动读取 `manifest.json` 的版本号，生成 `dist/zhihu-ai-blocker-v<version>.zip`
+- 打包：`node scripts/pack.js`，自动读取 `manifest.json` 的版本号并校验 Chrome / Firefox 双端 manifest 字段，生成 `dist/zhihu-ai-blocker-v<version>.zip`（Chrome 与 Firefox 通用）
+- Firefox 校验：解压 zip 到临时目录后 `npx --yes web-ext lint --source-dir <解压目录>`，再按 [docs/FIREFOX.md](docs/FIREFOX.md) 的 `about:debugging` 清单验证
 - 演示：浏览器直接打开 `demo/mock-zhihu.html`（8 张卡片：4 条 AI 样例 + 3 条真人样例 + 1 条带“包含 AI 辅助创作”标注的短回答）
 - 改词库 / 权重后先跑测试，再看演示页
 - 调整页面选择器：`src/content/content.js` 顶部的 `ITEM_SELECTOR`、`CONTENT_SELECTOR`、`EXCLUDE_ANCESTOR`；调整标注识别范围：`LABEL_EXCLUDE`、`LABEL_ATTRS`
@@ -181,7 +195,8 @@ CONTRIBUTING.md         贡献指南
 ## 自动化与发布
 
 - **CI**（`.github/workflows/ci.yml`）：push 到 `main`、所有 PR，以及手动派发（`workflow_dispatch`，供导出工作流给机器人 PR 补跑检查）会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js` 和 `node scripts/pack.js`，并上传压缩包构建产物
-- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签后自动跑测试、构建 `zhihu-ai-blocker-v<version>.zip` 并创建或更新对应 GitHub Release
+- **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签后自动跑测试、构建 `zhihu-ai-blocker-v<version>.zip`（同一份 zip 可用于 Chrome 121+ 与 Firefox 140+）并创建或更新对应 GitHub Release
+- **Firefox 分发**：`docs/FIREFOX.md` 含 `about:debugging` 临时载入步骤、验证清单与 AMO 上架流程；上架后将 AMO 安装链接补充到 README「安装」
 - **Issue Triage**（`.github/workflows/issue-triage.yml`）：反馈新建 / 编辑 / 重开时自动解析模板，同步「样本 / 漏报 / 误判 / 平台标注 / 页面结构 / 功能建议」与「待处理 / 待补充」标签，并发布固定回复；不回显 Issue 原文、不执行其中内容、不自动关闭。维护流程见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)
 - **Export Issue to data**（`.github/workflows/issue-export.yml`，手动触发）：在 Actions 里填 Issue 编号或链接，把一条「误判 / 漏判反馈」导出为 `data/issues/issue-<编号>.json` 并开 PR；默认拦截隐私确认未勾选 / 超 300 字，含手机号或邮箱始终拒绝。机器人 PR 触发的 CI 会停在待批准状态，工作流会自动批准该次 CI 运行（失败时回退为 `workflow_dispatch` 派发）。格式见 [data/README.md](data/README.md)
 - 分支保护：`main` 要求通过 PR 合并、必需检查「测试与打包」通过，禁止 force push 与删除分支（管理员可应急绕过；服务器端仍建议先跑 `node tests/run.js && node tests/triage.js`）
@@ -209,7 +224,7 @@ CONTRIBUTING.md         贡献指南
 
 **导出反馈数据**：弹窗“导出反馈数据”会生成 `zab-feedback-YYYYMMDD.jsonl`，字段见 `data/README.md`：`kind`（`false_positive` | `confirmed`）、`source`（`rule` | `label`）、`url`、`title`、`author`、`score`、`snippet`（≤300 字）、`reasons`。数据仅保存在本地 `chrome.storage.local`（上限 2000 条），只有你主动提交才会公开。提交前请删掉片段中可能出现的手机号、真实姓名等个人信息。
 
-## 已知局限（v0.2.3）
+## 已知局限（v0.2.4）
 
 - **精修经历体仍有边界漏判**：规则现要求连续编号、反复操作、量化结果和复盘转折同时出现，才会削弱数字带来的真人倾向并加分；缺少其中几项的 AI 改写仍可能漏判，需要更多标注样本持续校准
 - **一行一段的短句爆款体**已能识别（超短段落 / 重复句首 / 密集明喻 / 第 N 个优势式分节），但若同时具备大量具体数字和亲历细节，仍可能被真人侧负分拉回阈值以下
@@ -217,6 +232,7 @@ CONTRIBUTING.md         贡献指南
 - 规则基线对“没有明显模板痕迹”的流畅散文召回有限
 - 信息流中被截断的摘要（“阅读全文”之前，约前 1200 字）在新样例上约 0.66，可能漏判；点进回答详情页拿到全文后会隐藏
 - 短回答（短于最小正文长度且无平台标注）不参与判定
+- **Firefox 仅桌面版 140+**：临时载入在重启后失效；已在 Firefox 162（Windows，无头）用模拟页面实测安装、屏蔽（8 张隐藏 5 张）、设置同步与弹窗渲染，真实知乎页面尚未在 Firefox 上逐页核对（与 Chrome 共用内容脚本）。详见 [docs/FIREFOX.md](docs/FIREFOX.md)
 - 权重仍是手工先验，需要真实标注集持续校准
 
 ## 路线图
@@ -224,9 +240,10 @@ CONTRIBUTING.md         贡献指南
 - ~~v0.2：平台标注直屏蔽 + 按首批案例校准词库与权重~~（已完成）
 - ~~v0.2.3：弹窗「提交漏报」入口，预填 GitHub Issue~~（已完成）
 - ~~仓库侧 Issue 处理流程：自动分诊标签 / 回复、`scripts/triage.js`、`docs/ISSUE_TRIAGE.md`~~（已完成）
+- ~~v0.2.4：Firefox 140+ 兼容（同一份 manifest / 压缩包、事件页后台、跨浏览器打包校验与安装验证文档）~~（已完成）
 - **v0.3**：用 `data/` 标注集（含“精修经历体”等难例）训练中文小模型（char n-gram LR → 轻量 transformer），导出 ONNX / 权重 JSON 在扩展内本地推理，与规则融合；建立 precision / recall benchmark 与 GitHub Actions 回归
 - **v0.4**：可选的用户自备 Key LLM 复核（仅对模糊区间，默认关闭）
-- 持续：真实知乎 DOM 选择器与标注节点实测、误判 / 漏报样本回流、Edge 打包
+- 持续：真实知乎 DOM 选择器与标注节点实测、误判 / 漏报样本回流、Firefox AMO 上架与实机回归、Edge 打包
 
 ## 贡献指南
 

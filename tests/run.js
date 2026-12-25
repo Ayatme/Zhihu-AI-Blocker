@@ -158,8 +158,162 @@ assertions.push(
     R.isZhihuUrl(ANSWER_URL) &&
       !R.isZhihuUrl('https://example.com/') &&
       R.normalizeUrl(ANSWER_URL + '#x') === ANSWER_URL
+  ],
+  [
+    '环境描述：Firefox（Windows）',
+    R.describeEnv(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:141.0) Gecko/20100101 Firefox/141.0',
+      '0.2.4'
+    ) === 'v0.2.4 / Firefox 141 / Windows'
+  ],
+  [
+    '环境描述：Firefox（Android）',
+    R.describeEnv(
+      'Mozilla/5.0 (Android 15; Mobile; rv:141.0) Gecko/141.0 Firefox/141.0',
+      '0.2.4'
+    ) === 'v0.2.4 / Firefox 141 / Android'
   ]
 );
+
+// ---------- 跨浏览器 manifest（Chrome 121+ / Firefox 140+） ----------
+const ROOT = path.join(__dirname, '..');
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const bgConf = manifest.background || {};
+const gecko =
+  (manifest.browser_specific_settings && manifest.browser_specific_settings.gecko) || {};
+const dataPermissions =
+  (gecko.data_collection_permissions && gecko.data_collection_permissions.required) || [];
+
+assertions.push(
+  ['manifest 版本与 package.json 同步', manifest.version === pkg.version && !!manifest.version],
+  [
+    'manifest：Chrome service_worker 与 Firefox scripts 指向同一后台脚本',
+    bgConf.service_worker === 'src/background.js' &&
+      Array.isArray(bgConf.scripts) &&
+      bgConf.scripts.length === 1 &&
+      bgConf.scripts[0] === bgConf.service_worker
+  ],
+  [
+    'manifest：minimum_chrome_version >= 121（Chrome 121 起才忽略 background.scripts）',
+    parseInt(manifest.minimum_chrome_version, 10) >= 121
+  ],
+  [
+    'manifest：Firefox add-on id 合法（storage.sync 依赖 add-on id）',
+    /^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(gecko.id || '')
+  ],
+  ['manifest：Firefox strict_min_version >= 140', parseFloat(gecko.strict_min_version) >= 140],
+  [
+    'manifest：已声明 data_collection_permissions.required = ["none"]（AMO 新提交必填）',
+    dataPermissions.length === 1 && dataPermissions[0] === 'none'
+  ],
+  ['manifest：权限仍只有 storage', JSON.stringify(manifest.permissions) === JSON.stringify(['storage'])],
+  ['manifest 引用的 content_scripts 文件都存在', (manifest.content_scripts || []).every((cs) => (cs.js || []).every((rel) => fs.existsSync(path.join(ROOT, rel))))],
+  ['安装说明：docs/FIREFOX.md 存在', fs.existsSync(path.join(ROOT, 'docs', 'FIREFOX.md'))]
+);
+
+// ---------- 后台脚本（src/background.js）：Service Worker / 事件页兼容 ----------
+(function testBackgroundScript() {
+  const backgroundPath = path.join(ROOT, 'src', 'background.js');
+  delete require.cache[require.resolve(backgroundPath)];
+
+  const calls = [];
+  let onMessage = null;
+  let onUpdated = null;
+  let rejectionHandled = 0;
+
+  // 模拟 Chrome/Firefox 的 MV3 action.* 返回 Promise；适配层必须挂上拒绝处理
+  function fakePromise() {
+    return {
+      then: function (ok, err) {
+        if (typeof err === 'function') rejectionHandled++;
+        return this;
+      }
+    };
+  }
+
+  const fakeChrome = {
+    runtime: {
+      onMessage: {
+        addListener: function (fn) {
+          onMessage = fn;
+        }
+      }
+    },
+    tabs: {
+      onUpdated: {
+        addListener: function (fn) {
+          onUpdated = fn;
+        }
+      }
+    },
+    action: {
+      setBadgeText: function (details) {
+        calls.push({ name: 'setBadgeText', details: details });
+        return fakePromise();
+      },
+      setBadgeBackgroundColor: function (details) {
+        calls.push({ name: 'setBadgeBackgroundColor', details: details });
+        return fakePromise();
+      }
+      // 故意不提供 setBadgeTextColor：模拟缺少可选方法的浏览器
+    }
+  };
+
+  global.chrome = fakeChrome;
+  try {
+    require(backgroundPath);
+  } finally {
+    delete global.chrome;
+  }
+
+  if (typeof onMessage === 'function' && typeof onUpdated === 'function') {
+    onMessage({ type: 'ZAB_BADGE', count: 3 }, { tab: { id: 7 } });
+    onMessage({ type: 'ZAB_BADGE', count: 0 }, { tab: { id: 7 } });
+    onMessage({ type: 'OTHER', count: 3 }, { tab: { id: 7 } });
+    onUpdated(7, { status: 'loading' });
+    onUpdated(8, { status: 'complete' });
+  }
+
+  const named = (n) => calls.filter((c) => c.name === n).map((c) => c.details);
+  const texts = named('setBadgeText');
+  const colors = named('setBadgeBackgroundColor');
+
+  assertions.push(
+    [
+      '后台：两种后台形态都能注册监听器',
+      typeof onMessage === 'function' && typeof onUpdated === 'function'
+    ],
+    [
+      '后台：正数写入角标文本与底色（按 tab 隔离）',
+      texts.length === 3 &&
+        texts[0].tabId === 7 &&
+        texts[0].text === '3' &&
+        colors.length === 1 &&
+        colors[0].tabId === 7 &&
+        colors[0].color === '#B3261E'
+    ],
+    [
+      '后台：0 条时清空角标，loading 时也清空，无关更新不动',
+      texts[1].tabId === 7 &&
+        texts[1].text === '' &&
+        texts[2].tabId === 7 &&
+        texts[2].text === ''
+    ],
+    [
+      '后台：无关消息被忽略',
+      calls.filter((c) => c.name === 'setBadgeText').length === 3
+    ],
+    [
+      '后台：缺少 setBadgeTextColor 时安全跳过（不抛错）',
+      calls.every((c) => c.name !== 'setBadgeTextColor')
+    ],
+    [
+      '后台：Promise 拒绝已挂处理函数（Firefox 不产生未处理拒绝）',
+      rejectionHandled >= 4
+    ]
+  );
+})();
 
 for (const [name, ok] of assertions) {
   if (!ok) {

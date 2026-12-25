@@ -367,7 +367,13 @@
   els.exportBtn.addEventListener('click', exportFeedback);
 
   els.settingsBtn.addEventListener('click', function () {
-    chrome.runtime.openOptionsPage();
+    // Firefox 的 openOptionsPage 返回 Promise，失败时吞掉拒绝；Chrome 走回调/无返回
+    try {
+      const ret = chrome.runtime.openOptionsPage();
+      if (ret && typeof ret.then === 'function') ret.then(null, function () {});
+    } catch (e) {
+      /* ignore */
+    }
   });
 
   els.missedBtn.addEventListener('click', openReport);

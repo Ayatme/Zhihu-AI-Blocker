@@ -3,8 +3,12 @@
  * 把扩展运行时文件打成 Release 压缩包：node scripts/pack.js
  * 零依赖（Node 18+），自动读取 manifest.json 的 version，输出到 dist/。
  *
- * 约定：压缩包根目录直接是 manifest.json，不套外层文件夹，
- * 解压后即可在 chrome://extensions「加载已解压的扩展程序」选择该目录。
+ * 同一份压缩包同时用于：
+ * - Chrome 121+：unzip 后到 chrome://extensions「加载已解压的扩展程序」选择该目录（用 background.service_worker）
+ * - Firefox 140+：unzip 后在 about:debugging「临时载入附加组件」选择 manifest.json，或上传到 AMO 签名（用 background.scripts 事件页）
+ * 打包前会校验跨浏览器 manifest 的关键字段，防止只改了一边。
+ *
+ * 约定：压缩包根目录直接是 manifest.json，不套外层文件夹。
  */
 const fs = require('fs');
 const path = require('path');
@@ -16,9 +20,66 @@ const VERSION = manifest.version;
 const OUT_DIR = path.join(ROOT, 'dist');
 const OUT_FILE = path.join(OUT_DIR, 'zhihu-ai-blocker-v' + VERSION + '.zip');
 
-const INCLUDE_FILES = ['manifest.json', 'LICENSE', 'README.md'];
+const INCLUDE_FILES = ['manifest.json', 'LICENSE', 'README.md', 'docs/FIREFOX.md'];
 const INCLUDE_DIRS = ['src', 'assets'];
 const SKIP_NAMES = new Set(['.DS_Store', 'Thumbs.db']);
+
+/**
+ * 跨浏览器 manifest 校验（Chrome 121+ / Firefox 140+ 共用一个 manifest）。
+ * 思路参考 MDN「Cross-browser Manifest V3 background scripts」：
+ * 同时写 service_worker 与 scripts，Chrome 用前者、Firefox 用后者。
+ */
+function validateManifest(m) {
+  const errors = [];
+  const exists = (rel) => fs.existsSync(path.join(ROOT, rel));
+
+  if (m.manifest_version !== 3) errors.push('manifest_version 必须是 3');
+
+  const bg = m.background || {};
+  if (!bg.service_worker) errors.push('缺少 background.service_worker（Chrome 需要）');
+  if (!Array.isArray(bg.scripts) || !bg.service_worker || bg.scripts.indexOf(bg.service_worker) === -1) {
+    errors.push('background.scripts 必须包含与 background.service_worker 相同的后台脚本（Firefox 事件页需要）');
+  }
+  const chromeMin = parseInt(String(m.minimum_chrome_version || '0'), 10);
+  if (!(chromeMin >= 121)) {
+    errors.push('minimum_chrome_version 需 >= 121：Chrome 121 起才会忽略 MV3 里的 background.scripts');
+  }
+
+  const gecko = m.browser_specific_settings && m.browser_specific_settings.gecko;
+  if (!gecko) {
+    errors.push('缺少 browser_specific_settings.gecko（Firefox 签名、storage.sync 与 AMO 上架需要）');
+  } else {
+    if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(String(gecko.id || ''))) {
+      errors.push('browser_specific_settings.gecko.id 格式应形如 name@domain');
+    }
+    if (!gecko.strict_min_version) errors.push('缺少 browser_specific_settings.gecko.strict_min_version');
+    const declared = gecko.data_collection_permissions && gecko.data_collection_permissions.required;
+    if (!Array.isArray(declared) || declared.indexOf('none') === -1) {
+      errors.push('browser_specific_settings.gecko.data_collection_permissions.required 需包含 "none"（AMO 新提交必填）');
+    }
+  }
+
+  // manifest 引用的运行时文件必须存在
+  const refs = []
+    .concat(bg.service_worker ? [bg.service_worker] : [])
+    .concat(bg.scripts || [])
+    .concat(Object.values(m.icons || {}))
+    .concat(m.action && m.action.default_icon ? Object.values(m.action.default_icon) : [])
+    .concat(m.action && m.action.default_popup ? [m.action.default_popup] : [])
+    .concat(m.options_ui && m.options_ui.page ? [m.options_ui.page] : []);
+  for (const cs of m.content_scripts || []) refs.push(...(cs.js || []), ...(cs.css || []));
+  for (const rel of Array.from(new Set(refs))) {
+    if (!exists(rel)) errors.push('manifest 引用的文件不存在：' + rel);
+  }
+  return errors;
+}
+
+const manifestErrors = validateManifest(manifest);
+if (manifestErrors.length) {
+  console.error('manifest 校验失败：');
+  for (const e of manifestErrors) console.error('  - ' + e);
+  process.exit(1);
+}
 
 function collectFiles() {
   const files = [];
@@ -141,4 +202,5 @@ fs.writeFileSync(OUT_FILE, zip);
 
 console.log('已生成 ' + path.relative(ROOT, OUT_FILE).replace(/\\/g, '/') +
   '（' + (zip.length / 1024).toFixed(1) + ' KB，' + files.length + ' 个文件）');
+console.log('同一份 zip 可用于 Chrome 121+（加载已解压）与 Firefox 140+（about:debugging 临时加载 / 上传 AMO）');
 for (const f of files) console.log('  + ' + f);

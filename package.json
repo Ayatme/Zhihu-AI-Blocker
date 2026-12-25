@@ -1,8 +1,8 @@
 {
   "name": "zhihu-ai-blocker",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
-  "description": "Chrome 扩展：在知乎本地识别并彻底隐藏疑似 AI 生成内容",
+  "description": "Chrome / Firefox 扩展：在知乎本地识别并彻底隐藏疑似 AI 生成内容",
   "license": "MIT",
   "scripts": {
     "test": "node tests/run.js && node tests/triage.js",

@@ -2,14 +2,28 @@
   "manifest_version": 3,
   "name": "知乎 AI 回答屏蔽",
   "short_name": "ZAB",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "浏览知乎时，在本地识别并彻底隐藏疑似 AI 生成的内容，以及平台标注「包含 AI 辅助创作」的内容；支持一键恢复、误判反馈与漏报提交。",
-  "minimum_chrome_version": "102",
+  "minimum_chrome_version": "121",
   "permissions": [
     "storage"
   ],
   "background": {
-    "service_worker": "src/background.js"
+    "service_worker": "src/background.js",
+    "scripts": [
+      "src/background.js"
+    ]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "zhihu-ai-blocker@ayatme.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
   },
   "icons": {
     "16": "assets/icon16.png",

@@ -23,18 +23,20 @@ jobs:
       - uses: actions/github-script@v7
         with:
           script: |
-            const core = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue-triage-core.js`);
+            // 注意：actions/github-script 会在外层注入一个名为 core 的 @actions/core 参数，
+            // 所以这里不能再用 const core，改用 triage 避免 SyntaxError: Identifier 'core' has already been declared。
+            const triage = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue-triage-core.js`);
             const { owner, repo } = context.repo;
             const issue = context.payload.issue;
 
             // Issue 正文只作为不可信数据交给纯函数解析；
             // 标签与回复均由白名单常量生成，不直接把正文拼进评论或 shell。
-            const plan = core.planIssue(issue);
+            const plan = triage.planIssue(issue);
 
             // 1) 按需创建标签（getLabel 404 时创建）；已存在则复用。
             //    多 Issue 并行时可能同时创建同一标签，后到者拿到 422 视为已存在。
             for (const name of plan.add) {
-              const def = core.LABELS.find((l) => l.name === name);
+              const def = triage.LABELS.find((l) => l.name === name);
               if (!def) throw new Error(`未知标签：${name}`);
               try {
                 await github.rest.issues.getLabel({ owner, repo, name });
@@ -83,19 +85,19 @@ jobs:
               issue_number: issue.number,
               per_page: 100
             });
-            const hasAck = comments.some((c) => core.isAckComment(c.body));
-            const hasNeedsInfo = comments.some((c) => core.isNeedsInfoComment(c.body));
+            const hasAck = comments.some((c) => triage.isAckComment(c.body));
+            const hasNeedsInfo = comments.some((c) => triage.isNeedsInfoComment(c.body));
 
             if (!hasAck) {
               await github.rest.issues.createComment({
                 owner,
                 repo,
                 issue_number: issue.number,
-                body: core.ackComment(plan)
+                body: triage.ackComment(plan)
               });
             }
 
-            const needBody = core.needsInfoComment(plan);
+            const needBody = triage.needsInfoComment(plan);
             if (needBody && !hasNeedsInfo) {
               await github.rest.issues.createComment({
                 owner,
@@ -105,4 +107,4 @@ jobs:
               });
             }
 
-            core.logSummary(plan);
+            triage.logSummary(plan);

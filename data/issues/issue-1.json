@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "source": "github_issue",
+  "repo": "Ayatme/Zhihu-AI-Blocker",
+  "issue": 1,
+  "issue_url": "https://github.com/Ayatme/Zhihu-AI-Blocker/issues/1",
+  "issue_title": "[测试] 自动分诊流程验证（会自动关闭）",
+  "issue_state": "closed",
+  "labels": [
+    "样本",
+    "漏报",
+    "暂不处理"
+  ],
+  "exported_at": "2026-12-25T03:04:31.580Z",
+  "kind": "漏判：AI 内容没有被隐藏",
+  "category": "漏报",
+  "label": "ai",
+  "page_type": "回答详情页",
+  "url": "",
+  "snippet": "在当今信息爆炸的时代，专注力已经成为一种稀缺资源。想要提高专注力，可以从以下几个方面入手：首先，营造一个安静的工作环境，减少外界干扰。其次，制定清晰的任务计划，把大目标拆解成小步骤。最后，保持规律作息，充足的睡眠能显著提升专注力。希望以上方法对你有所帮助！",
+  "snippet_length": 128,
+  "snippet_hash": "a7fb6b52",
+  "reason": "自动分诊流程测试用合成文本：典型总-分-总结构 + 首先/其次/最后 + 结尾升华。",
+  "env": "v0.2.3 / Chrome 141 / Windows",
+  "privacy_checked": true,
+  "forced": false,
+  "warnings": [],
+  "baseline": {
+    "extension_version": "0.2.3",
+    "threshold": 0.78,
+    "score": 0.744,
+    "raw": 6.2,
+    "signals": [
+      {
+        "id": "framing",
+        "label": "总分式框架句（\"可以从以下几个方面入手\"）",
+        "delta": 2.2
+      },
+      {
+        "id": "closing",
+        "label": "模板化结尾或升华（\"希望对你有所帮助\"\"综上\"）",
+        "delta": 1.8
+      },
+      {
+        "id": "opening",
+        "label": "模板化开头（\"随着…\"\"在当今…\"\"作为一名…\"）",
+        "delta": 1.8
+      },
+      {
+        "id": "connector",
+        "label": "AI 腔连接词（首先/其次/值得注意/这意味着…）",
+        "delta": 1.2
+      },
+      {
+        "id": "short",
+        "label": "篇幅较短，证据不足",
+        "delta": -0.8
+      }
+    ]
+  }
+}

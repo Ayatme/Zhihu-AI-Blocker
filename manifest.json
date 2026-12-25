@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "知乎 AI 回答屏蔽",
   "short_name": "ZAB",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "浏览知乎时，在本地识别并彻底隐藏疑似 AI 生成的内容，以及平台标注「包含 AI 辅助创作」的内容；支持一键恢复与误判反馈。",
   "minimum_chrome_version": "102",
   "permissions": [

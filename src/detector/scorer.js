@@ -88,15 +88,41 @@
     }
     add('closing', '模板化结尾或升华（"希望对你有所帮助""综上"）', closeHits >= 2 ? 2.4 : closeHits === 1 ? 1.8 : 0);
 
+    // 2.1 AI 资讯 / 工具推广体（短帖）：项目介绍套路多条同时出现
+    const promoHits = L.promoClues.filter(function (re) { return re.test(text); }).length;
+    if (len <= 600 && promoHits >= 4) {
+      add('promoCopy', '工具推广 / 资讯体（"项目名叫…""作者…了""开源""GitHub："）', 2.8);
+    } else if (len <= 600 && promoHits === 3) {
+      add('promoCopy', '工具推广 / 资讯体', 1.6);
+    } else if (len <= 600 && promoHits === 2) {
+      add('promoCopy', '工具推介口吻', 0.6);
+    }
+
+    // 2.2 多项顿号并列 + "这些/都"收束（"像…、…、…，这些它都能…"）
+    const enumHits = text.split(/[。！？!?\n]+/).filter(function (s) {
+      return (s.match(/、/g) || []).length >= 3 && /(?:这些|以上|全都|都)/.test(s);
+    }).length;
+    if (len >= 150 && enumHits >= 1) add('enumSummary', '多项并列 + “这些/都”收束', 0.6);
+
     // 3. AI 腔连接词
     const connHits = countList(text, L.aiConnectors);
     const connDensity = len > 0 ? (connHits / len) * 100 : 0;
     let connDelta = 0;
     if (connHits >= 5 && connDensity >= 0.45) connDelta = 2.8;
     else if (connHits >= 3 && connDensity >= 0.4) connDelta = 2.0;
+    // 短帖里两条 AI 腔连接词已经很密（2026-12-25 漏报 #6）
+    else if (connHits >= 2 && connDensity >= 0.6) connDelta = 1.6;
     else if (connHits >= 2 && connDensity >= 0.35) connDelta = 1.2;
     else if (connDensity >= 0.7) connDelta = 1.0;
     add('connector', 'AI 腔连接词（首先/其次/值得注意/这意味着…）', connDelta);
+
+    // 3.1 评价式判断框架（"最…的一点是 / 更…的是 / 真正的分水岭在于"）
+    const evalHits = countList(text, L.evaluativeFrames);
+    add(
+      'evaluativeFrames',
+      '评价式判断框架（"最…的一点是 / 更…的是"）',
+      evalHits >= 3 ? 1.2 : evalHits === 2 ? 0.8 : evalHits === 1 ? 0.6 : 0
+    );
 
     // 4. 残留 Markdown
     const md = countList(text, L.markdownPatterns);
@@ -105,6 +131,27 @@
     // 5. 编号 / 小标题式分段
     const numbered = countList(text, L.boldHeadingPatterns);
     add('numbered', '编号 / 小标题式分段', numbered >= 3 ? 1.3 : numbered === 2 ? 0.7 : 0);
+
+    // 5.05 标签式小标题（独占一行的"实践方法："等）、开头目录、箭头流程链
+    // 排除对话引语（"他说："）和 "例如：" 这类正常行首。
+    const labelHits = paragraphs.filter(function (p) {
+      return (
+        p.length >= 2 &&
+        p.length <= 12 &&
+        /[：:]$/.test(p) &&
+        !/(?:说|问|答|道|喊|想|写|读|例如|比如|包括)[：:]$/.test(p)
+      );
+    }).length;
+    if (len >= 300 && labelHits >= 3) add('labelHeadings', '标签式小标题（"实践方法："独占一行）', 1.4);
+    else if (len >= 200 && labelHits >= 1) add('labelHeadings', '标签式小标题', 0.4);
+
+    if (len >= 300 && /^\s*目\s*录\s*(?:\n|$)/.test(text)) {
+      add('toc', '开头「目录」（疑似从 AI / Markdown 粘贴）', 0.8);
+    }
+
+    const arrows = (text.match(/→|➜|➡|->/g) || []).length;
+    if (len >= 150 && arrows >= 4) add('arrowChain', '箭头流程链（A → B → C → D）', 1.2);
+    else if (len >= 150 && arrows >= 2) add('arrowChain', '使用箭头流程', 0.5);
 
     // 5.1 总分式框架句
     const framingHits = countList(text, L.aiFraming);
@@ -152,13 +199,31 @@
     }
 
     // 9. 段落长度过于均匀（排除短句排比 / 聊天式短段）
-    if (paragraphs.length >= 4 && F.mean(paragraphs.map(function (p) { return p.length; })) >= 32 && paragraphCV < 0.38) {
-      add('uniformParagraphs', '段落长度过于均匀', 1.0);
+    if (paragraphs.length >= 4 && F.mean(paragraphs.map(function (p) { return p.length; })) >= 32) {
+      if (paragraphCV < 0.38) add('uniformParagraphs', '段落长度过于均匀', 1.0);
+      // 长文里大量一句一段、单段长度接近（观点随笔常见，2026-12-25 漏报 #8）
+      else if (len >= 600 && paragraphs.length >= 10 && paragraphCV < 0.45) add('uniformParagraphs', '段落长度偏均匀', 0.6);
     }
 
     // 10. 排比 / 二元对立句式（"不是…而是…"是英文 not X, but Y 的硬翻）
     const parallel = countList(text, L.parallelismPatterns);
-    add('parallelism', '排比 / 二元对立句式（"不是…而是…"）', parallel >= 3 ? 1.8 : parallel === 2 ? 1.0 : parallel === 1 ? 0.4 : 0);
+    add(
+      'parallelism',
+      '排比 / 二元对立句式（"不是…而是…"）',
+      parallel >= 5
+        ? 2.4
+        : parallel === 4
+          ? 2.0
+          : parallel === 3
+            ? 1.8
+            : parallel === 2
+              ? len <= 500
+                ? 1.4
+                : 1.0
+              : parallel === 1
+                ? 0.4
+                : 0
+    );
 
     // 10.0 泛化第二人称（"你去问任何一个…都会告诉你"）
     const genericYou = countList(text, L.genericYouPatterns);
@@ -207,6 +272,19 @@
       else if (microRatio >= 0.32) add('microParagraphs', '短段落偏多（文案式排版）', 0.9);
     }
 
+    // 10.3b 一句一段的短段随笔（段落数多、平均段长偏短、几乎每段只有一句）
+    if (len >= 600 && cleanParas.length >= 12) {
+      const meanPara = F.mean(cleanParas.map(function (p) { return p.length; }));
+      if (meanPara >= 20 && meanPara <= 48) {
+        const oneSentence = cleanParas.filter(function (p) {
+          return (p.match(/[。！？!?]/g) || []).length <= 1;
+        }).length;
+        if (oneSentence / cleanParas.length >= 0.7) {
+          add('shortParagraphEssay', '一句一段的短段随笔排版', 0.8);
+        }
+      }
+    }
+
     // 10.4 排比式重复句首（"更早…更早…更早…" / "可能有…可能有…"）
     const startGroups = {};
     for (let i = 0; i < cleanParas.length; i++) {
@@ -237,11 +315,20 @@
       add('simile', '比喻偏多', 0.8);
     }
 
+    // 10.5b 论证靠密集类比 / 俗喻（"就跟你…是一个道理""堪称…""就是个…"）
+    const analogies = countList(text, L.analogyPatterns);
+    if (len >= 500 && analogies >= 3) add('analogy', '密集类比 / 俗喻（"就跟你…是一个道理""堪称…"）', 1.2);
+    else if (len >= 500 && analogies === 2) add('analogy', '较多类比 / 俗喻', 0.6);
+    else if (len >= 500 && analogies === 1) add('analogy', '使用类比 / 俗喻', 0.3);
+
     // 10.6 高频第二人称"你"（对着读者讲道理，常见于观点输出型 AI 文）
     const youCount = F.countMatches(text, /你/);
     const youDensity = len > 0 ? youCount / (len / 500) : 0;
     if (len >= 600 && youCount >= 12 && youDensity >= 2.5) {
       add('youDensity', '高频第二人称"你"（对着读者讲道理）', 0.6);
+    } else if (len >= 250 && len < 600 && youCount >= 5 && youDensity >= 1.8) {
+      // 观点短文里 5 个以上"你"（2026-12-25 漏报 #6）
+      add('youDensity', '高频第二人称"你"（对着读者讲道理）', 0.8);
     }
 
     // 10.7 分节线频繁
@@ -257,8 +344,13 @@
       else if (emDash >= 2) add('emDash', '使用破折号', 0.5);
     }
 
-    // 11.1 引号过多（拿引号给概念打光 / 制造"别有意味"）
-    const quotePairs = (text.match(/“[^”\n]{1,40}”/g) || []).length;
+    // 11.1 引号过多（拿引号给概念打光 / 制造"别有意味"）；中文弯引号与直引号都算，防漏（#5–#9）
+    const quoteRe = /“[^”\n]{1,40}”|"[^"\n]{1,40}"|「[^」\n]{1,40}」/g;
+    let quotePairs = 0;
+    let qm;
+    while ((qm = quoteRe.exec(text)) !== null) {
+      if (/[\u4e00-\u9fa5]/.test(qm[0])) quotePairs++;
+    }
     if (len >= 180 && quotePairs > 0) {
       const qDensity = quotePairs / (len / 500);
       if (quotePairs >= 6 && qDensity >= 1.2) add('quotes', '引号过多（强调 / 术语包装）', 1.2);
@@ -269,8 +361,8 @@
 
     // 11.2 刻意口语化：单独出现不算，正式框架里硬插"说白了 / 掰开揉碎"才算
     const perf = countList(text, L.performativeColloquial);
-    if (len >= 200 && perf >= 2 && connHits + framingHits >= 2) {
-      add('performativeColloquial', '刻意口语化（正式论述里夹"说白了/掰开揉碎"）', Math.min(1.4, 0.6 + perf * 0.3));
+    if (len >= 200 && perf >= 2 && (connHits + framingHits >= 1 || parallel >= 2)) {
+      add('performativeColloquial', '刻意口语化（正式论述里夹"说白了/掰开揉碎/翻译成人话"）', Math.min(1.4, 0.6 + perf * 0.3));
     } else if (len >= 200 && perf === 1 && connHits >= 3) {
       add('performativeColloquial', '刻意口语化（正式论述里夹口语）', 0.5);
     }
@@ -307,8 +399,13 @@
     if (emoji >= 4) add('emoji', 'emoji 偏多', 1.2);
     else if (emoji >= 2) add('emoji', '使用 emoji', 0.8);
 
-    // 13. 泛化的"我们"
-    const woTotal = F.countMatches(text, /我/);
+    // 13. 泛化的"我们"；通篇没有第一人称"我"（不代表具体写作者，AI 泛论常见）
+    // 引号里引用别人的"我"（"这个我能问 ChatGPT 吗"）不算作者本人。
+    const woTotal = F.countMatches(
+      text.replace(/“[^”\n]{1,40}”|"[^"\n]{1,40}"|「[^」\n]{1,40}」/g, ''),
+      /我/
+    );
+    if (len >= 180 && woTotal === 0) add('noFirstPerson', '通篇没有第一人称“我”', 0.6);
     const women = F.countMatches(text, /我们/);
     if (women >= 4 && women / Math.max(1, woTotal) >= 0.5) {
       add('weDensity', '"我们"式泛化表达偏多', 0.6);
@@ -383,11 +480,22 @@
     add('particles', '语气词', particles >= 2 ? -1.0 : particles === 1 ? -0.4 : 0);
 
     // 22. 具体年份 / 金额 / 比例
+    // AI 也会编造精确数字和年份；当文章同时有 AI 式结构（标题 / 列表 / 加粗 / 小标题 / 箭头 / 多次对举）时，
+    // 数字不再当作强真人证据，只做很小的抵消。
     const nums = countList(text, L.specificNumberPatterns);
+    const aiStructured =
+      polishedRetrospective ||
+      boldCount >= 2 ||
+      listCount >= 2 ||
+      headingCount >= 1 ||
+      labelHits >= 1 ||
+      arrows >= 2 ||
+      numbered >= 2 ||
+      parallel >= 2;
     if (nums >= 3) {
-      add('specificNumbers', '具体年份 / 金额 / 比例较多', polishedRetrospective ? -0.25 : -1.0);
+      add('specificNumbers', '具体年份 / 金额 / 比例较多', aiStructured ? -0.25 : -0.6);
     } else if (nums >= 2) {
-      add('specificNumbers', '有具体年份 / 金额 / 比例', polishedRetrospective ? -0.15 : -0.5);
+      add('specificNumbers', '有具体年份 / 金额 / 比例', aiStructured ? -0.15 : -0.3);
     }
 
     // 23. 篇幅过短，证据不足

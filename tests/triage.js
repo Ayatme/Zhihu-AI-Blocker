@@ -615,7 +615,7 @@ function removeHas(plan, name) {
   const gitignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
   check('导出工作流：workflow_dispatch 且声明 issue / force 输入', wf.indexOf('workflow_dispatch:') !== -1 && wf.indexOf('inputs.issue') !== -1 && wf.indexOf('inputs.force') !== -1);
   check('导出工作流：最小权限', ['contents: write', 'pull-requests: write', 'issues: read', 'actions: write'].every((p) => wf.indexOf(p) !== -1));
-  check('导出工作流：调用导出脚本、开 PR 并手动派发 CI', wf.indexOf('scripts/export-issue.js') !== -1 && wf.indexOf('gh pr create') !== -1 && wf.indexOf('gh workflow run ci.yml') !== -1);
+  check('导出工作流：调用导出脚本、开 PR 并处理 CI 批准 / 回退派发', wf.indexOf('scripts/export-issue.js') !== -1 && wf.indexOf('gh pr create') !== -1 && wf.indexOf('/approve') !== -1 && wf.indexOf('gh workflow run ci.yml') !== -1);
   check('导出工作流：链接与输入经环境变量传入', wf.indexOf('"$ISSUE_REF"') !== -1 && wf.indexOf('"$FORCE"') !== -1);
   check('导出工作流：不使用 pull_request_target', wf.indexOf('pull_request_target') === -1);
   check('CI：允许手动派发并保留必需检查名', ci.indexOf('workflow_dispatch:') !== -1 && ci.indexOf('name: 测试与打包') !== -1);

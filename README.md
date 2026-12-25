@@ -183,7 +183,7 @@ CONTRIBUTING.md         贡献指南
 - **CI**（`.github/workflows/ci.yml`）：push 到 `main`、所有 PR，以及手动派发（`workflow_dispatch`，供导出工作流给机器人 PR 补跑检查）会跑 JS 语法检查、JSON 校验、`node tests/run.js`、`node tests/triage.js` 和 `node scripts/pack.js`，并上传压缩包构建产物
 - **Release**（`.github/workflows/release.yml`）：推送 `v*` 标签后自动跑测试、构建 `zhihu-ai-blocker-v<version>.zip` 并创建或更新对应 GitHub Release
 - **Issue Triage**（`.github/workflows/issue-triage.yml`）：反馈新建 / 编辑 / 重开时自动解析模板，同步「样本 / 漏报 / 误判 / 平台标注 / 页面结构 / 功能建议」与「待处理 / 待补充」标签，并发布固定回复；不回显 Issue 原文、不执行其中内容、不自动关闭。维护流程见 [docs/ISSUE_TRIAGE.md](docs/ISSUE_TRIAGE.md)
-- **Export Issue to data**（`.github/workflows/issue-export.yml`，手动触发）：在 Actions 里填 Issue 编号或链接，把一条「误判 / 漏判反馈」导出为 `data/issues/issue-<编号>.json` 并开 PR；默认拦截隐私确认未勾选 / 超 300 字，含手机号或邮箱始终拒绝。机器人 PR 不会自动触发 CI，工作流会手动派发一次。格式见 [data/README.md](data/README.md)
+- **Export Issue to data**（`.github/workflows/issue-export.yml`，手动触发）：在 Actions 里填 Issue 编号或链接，把一条「误判 / 漏判反馈」导出为 `data/issues/issue-<编号>.json` 并开 PR；默认拦截隐私确认未勾选 / 超 300 字，含手机号或邮箱始终拒绝。机器人 PR 触发的 CI 会停在待批准状态，工作流会自动批准该次 CI 运行（失败时回退为 `workflow_dispatch` 派发）。格式见 [data/README.md](data/README.md)
 - 分支保护：`main` 要求通过 PR 合并、必需检查「测试与打包」通过，禁止 force push 与删除分支（管理员可应急绕过；服务器端仍建议先跑 `node tests/run.js && node tests/triage.js`）
 - 发版步骤：同步提升 `manifest.json` 与 `package.json` 的 `version` → 提交 → `git tag -a vX.Y.Z -m "vX.Y.Z"` → `git push origin vX.Y.Z`
 - 用户应下载 Release 里的 zip，不要直接下载 `main` 分支源码

@@ -116,7 +116,7 @@ GITHUB_TOKEN=... node scripts/triage.js 12
 
 1. 先按 2.0 核对隐私；片段 / 理由里含手机号或邮箱会被拒绝（`--force` 也不会跳过），需要先编辑 Issue 脱敏。
 2. 到仓库 **Actions → Export Issue to data → Run workflow**，填 Issue 编号或链接；只有「误判 / 漏判反馈」模板的 `漏报` / `误判` / `平台标注` 可以导出。需要跳过「隐私确认未勾选 / 片段超过 300 字」检查时勾选 `force`（超过 300 字会截断并记入 `warnings`）。
-3. 工作流运行 `scripts/export-issue.js`，把记录写到 `data/issues/issue-<编号>.json`，推到 `data/issue-<编号>` 分支并自动开 PR；因为机器人用 `GITHUB_TOKEN` 创建的 PR 不会自动触发 `pull_request` 的 CI，工作流会再 `gh workflow run ci.yml` 手动派发一次，让必需的「测试与打包」检查上报。
+3. 工作流运行 `scripts/export-issue.js`，把记录写到 `data/issues/issue-<编号>.json`，推到 `data/issue-<编号>` 分支并自动开 PR；机器人用 `GITHUB_TOKEN` 创建的 PR 触发的 `pull_request` CI 会停在 `action_required`（待批准）并阻塞合并，工作流会自动调用 approve API 批准该次 CI 运行；失败时回退为 `gh workflow run ci.yml` 手动派发，或由你在 PR 的 Checks 里点一次 **Approve and run**。
 4. 核对 PR 里的 JSON（片段、理由、链接、`forced`、`warnings`）后再合并；同一 Issue 再次运行会更新现有开放 PR 里的文件；如果旧分支已合并 / 关闭但仍存在，会自动换一个带时间戳的新分支。
 5. 导出文件只是原始记录，不会自动参与规则测试；修复仍按 2.4 补 `tests/fixtures.js` 回归样例。
 
